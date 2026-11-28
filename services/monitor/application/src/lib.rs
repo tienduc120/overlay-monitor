@@ -9,6 +9,9 @@ mod style;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
+/// The app's name as people see it: in the Store, the Start menu, the tray, and every window.
+pub const APP_NAME: &str = "FPS & Temp Overlay";
+
 pub use diagnostics::{GpuFact, SystemFacts, SystemInfo, diagnostics_report};
 pub use ports::{
     DriverStatus, Extras, GpuPair, GpuSensors, PawnIoStatus, ReadError, Sensor, Sensors, SettingsStore, StartupTask,

@@ -1,3 +1,5 @@
+use crate::APP_NAME;
+
 /// Why a sensor could not give a number.
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
@@ -129,7 +131,7 @@ impl PawnIoStatus {
                 "older than 2.1.0, the first that anti-cheat software accepts; please update".to_owned()
             }
             Self::NotInstalled => "not installed".to_owned(),
-            Self::NeedsAdmin => "installed, but Overlay Monitor is not running as administrator".to_owned(),
+            Self::NeedsAdmin => format!("installed, but {APP_NAME} is not running as administrator"),
             Self::Unanswered { reason } => format!("did not answer: {reason}"),
         }
     }

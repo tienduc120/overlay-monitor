@@ -11,11 +11,11 @@ fn the_script_names_the_app_and_carries_the_version_in_both_forms() {
     assert!(script.contains("VALUE \"FileVersion\", \"0.1.0\""), "{script}");
     assert!(script.contains("VALUE \"ProductVersion\", \"0.1.0\""), "{script}");
     assert!(
-        script.contains("VALUE \"FileDescription\", \"Overlay Monitor\""),
+        script.contains("VALUE \"FileDescription\", \"FPS & Temp Overlay\""),
         "{script}"
     );
     assert!(
-        script.contains("VALUE \"ProductName\", \"Overlay Monitor\""),
+        script.contains("VALUE \"ProductName\", \"FPS & Temp Overlay\""),
         "{script}"
     );
     assert!(

@@ -7,7 +7,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use monitor_application::{StartupTask, StartupTaskError};
+use monitor_application::{APP_NAME, StartupTask, StartupTaskError};
 
 /// The task's name in Task Scheduler.
 pub const TASK_NAME: &str = "Overlay Monitor";
@@ -42,11 +42,12 @@ fn escape(text: &str) -> String {
 /// stopped (the default limits stop a task after three days and when the power goes to the battery).
 pub fn task_xml(exe: &Path, user_sid: &str) -> String {
     let sid = escape(user_sid);
+    let app = escape(APP_NAME);
     let exe = escape(&exe.to_string_lossy());
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Starts Overlay Monitor when you sign in.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Starts {app} when you sign in.</Description></RegistrationInfo>
   <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{sid}</UserId></LogonTrigger></Triggers>
   <Principals><Principal id="Author"><UserId>{sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
   <Settings>

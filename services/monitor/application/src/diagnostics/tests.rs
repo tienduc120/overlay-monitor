@@ -48,7 +48,7 @@ fn the_report_lists_the_facts_then_every_reading() {
     let report = diagnostics_report(&facts(), &readings);
 
     let expected = [
-        "Overlay Monitor 0.1.0",
+        "FPS & Temp Overlay 0.1.0",
         "Windows: Windows 11 Pro 25H2 (build 26300.7171)",
         "CPU: AMD Ryzen 7 7700X 8-Core Processor (AuthenticAMD, family 0x19, model 0x61, stepping 2)",
         "Memory: DDR5 x2",

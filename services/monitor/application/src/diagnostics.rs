@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use crate::{PawnIoStatus, ReadingReport};
+use crate::{APP_NAME, PawnIoStatus, ReadingReport};
 
 const MIB_PER_GIB: f64 = 1024.0;
 
@@ -35,7 +35,7 @@ pub trait SystemInfo {
 #[must_use]
 pub fn diagnostics_report(facts: &SystemFacts, readings: &[ReadingReport]) -> String {
     let mut lines = vec![
-        format!("Overlay Monitor {}", facts.app_version),
+        format!("{APP_NAME} {}", facts.app_version),
         format!("Windows: {}", facts.windows),
         format!("CPU: {}", facts.cpu),
         format!("Memory: {}", facts.memory),

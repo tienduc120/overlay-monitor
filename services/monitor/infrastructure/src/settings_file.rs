@@ -16,7 +16,7 @@ use monitor_application::{
 use monitor_domain::Rgb;
 use serde::{Deserialize, Serialize};
 
-const HEADER: &str = "# Overlay Monitor settings. The app rewrites this file when a setting changes, so edit it while the app is closed.\n";
+const HEADER: &str = "# FPS & Temp Overlay settings. The app rewrites this file when a setting changes, so edit it while the app is closed.\n";
 
 /// `<roaming app data>\OverlayMonitor\settings.toml`.
 pub fn settings_path(roaming_app_data: &Path) -> PathBuf {

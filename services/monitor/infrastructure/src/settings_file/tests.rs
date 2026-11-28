@@ -212,7 +212,7 @@ fn the_default_file_reads_as_documented() {
         .save(&Settings::default())
         .expect("save");
     let text = fs::read_to_string(scratch.file()).expect("read");
-    let header = "# Overlay Monitor settings. The app rewrites this file when a setting changes, so edit it while the app is closed.";
+    let header = "# FPS & Temp Overlay settings. The app rewrites this file when a setting changes, so edit it while the app is closed.";
     assert!(text.starts_with(header), "{text}");
     for expected in [
         "update_seconds = 1.0",

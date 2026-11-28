@@ -86,7 +86,7 @@ impl OverlayWindow {
             CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 CLASS,
-                w!("Overlay Monitor"),
+                w!("FPS & Temp Overlay"),
                 WS_POPUP,
                 origin.x,
                 origin.y,

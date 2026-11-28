@@ -30,6 +30,15 @@ fn the_task_runs_the_exe_at_sign_in_with_highest_privileges() {
 }
 
 #[test]
+fn the_task_says_which_app_it_starts() {
+    let xml = xml();
+    assert!(
+        xml.contains("<Description>Starts FPS &amp; Temp Overlay when you sign in.</Description>"),
+        "{xml}"
+    );
+}
+
+#[test]
 fn the_task_is_never_stopped_after_three_days_or_on_battery() {
     let xml = xml();
     assert!(xml.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"), "{xml}");

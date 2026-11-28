@@ -270,7 +270,7 @@ fn a_startup_failure_names_its_cause_and_the_log() {
     let text = startup_failure_text(&CreateWindow(Refused), Some(Path::new(r"C:\logs")));
     assert_eq!(
         text,
-        "Overlay Monitor could not start: create the overlay window: the access was refused\r\n\r\nThe log is in C:\\logs."
+        "FPS & Temp Overlay could not start: create the overlay window: the access was refused\r\n\r\nThe log is in C:\\logs."
     );
 }
 
@@ -279,7 +279,7 @@ fn without_a_log_folder_the_text_leaves_it_out() {
     let text = startup_failure_text(&CreateWindow(Refused), None);
     assert_eq!(
         text,
-        "Overlay Monitor could not start: create the overlay window: the access was refused"
+        "FPS & Temp Overlay could not start: create the overlay window: the access was refused"
     );
 }
 

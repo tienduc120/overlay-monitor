@@ -1032,6 +1032,6 @@ fn copying_the_diagnostics_asks_the_sampler_and_does_not_hang_on_silence() {
     let [report] = copied.as_slice() else {
         panic!("one report must be copied: {copied:?}");
     };
-    assert!(report.starts_with("Overlay Monitor 0.1.0\r\n"), "{report}");
+    assert!(report.starts_with("FPS & Temp Overlay 0.1.0\r\n"), "{report}");
     assert!(report.contains("  Sampler: did not answer within 2 s\r\n"), "{report}");
 }

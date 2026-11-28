@@ -23,12 +23,12 @@ pub(crate) fn resource_script(version: &str, icon_path: &str) -> String {
          \x20   BEGIN\n\
          \x20       BLOCK \"040904B0\"\n\
          \x20       BEGIN\n\
-         \x20           VALUE \"FileDescription\", \"Overlay Monitor\"\n\
+         \x20           VALUE \"FileDescription\", \"FPS & Temp Overlay\"\n\
          \x20           VALUE \"FileVersion\", \"{version}\"\n\
          \x20           VALUE \"InternalName\", \"overlay-monitor.exe\"\n\
          \x20           VALUE \"LegalCopyright\", \"Copyright (c) 2026 Luu Tien Duc\"\n\
          \x20           VALUE \"OriginalFilename\", \"overlay-monitor.exe\"\n\
-         \x20           VALUE \"ProductName\", \"Overlay Monitor\"\n\
+         \x20           VALUE \"ProductName\", \"FPS & Temp Overlay\"\n\
          \x20           VALUE \"ProductVersion\", \"{version}\"\n\
          \x20       END\n\
          \x20   END\n\

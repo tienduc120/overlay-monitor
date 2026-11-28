@@ -63,7 +63,7 @@ fn ok_is_the_default_button_and_cancel_is_id_2() {
 
     assert_eq!((find(1).kind, find(1).text.as_str()), (ItemKind::DefaultButton, "OK"));
     assert_eq!((find(2).kind, find(2).text.as_str()), (ItemKind::Button, "Cancel"));
-    assert_eq!(template.title, "Overlay Monitor settings");
+    assert_eq!(template.title, "FPS & Temp Overlay settings");
 }
 
 #[test]

@@ -1,4 +1,4 @@
-# Overlay Monitor
+# FPS & Temp Overlay
 
 A small always-on-top readout of FPS, CPU, GPU, and memory load and temperature, over your desktop and borderless games. One Windows app instead of HWiNFO + RTSS + RTSS DesktopOverlayHost.
 

@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use monitor_application::{
-    DriverStatus, GpuPair, GpuSensors, OverlayFrame, Sampler, SamplerControl, Sensor, Sensors, Settings, SettingsStore,
-    StartupTask, StartupTaskError, load_settings,
+    APP_NAME, DriverStatus, GpuPair, GpuSensors, OverlayFrame, Sampler, SamplerControl, Sensor, Sensors, Settings,
+    SettingsStore, StartupTask, StartupTaskError, load_settings,
 };
 use monitor_infrastructure::{
     AdapterSensors, CpuLoad, Ddr5Temperature, FrameCounter, FrameRate, MemoryLoad, PRESENT_PROVIDERS, PawnIoProbe,
@@ -45,7 +45,6 @@ const INSTANCE_NAME: &str = r"Local\OverlayMonitor";
 const TRACE_SESSION: &str = "OverlayMonitor";
 /// How long a stopped trace waits before it is started again.
 const RESTART_DELAY: Duration = Duration::from_secs(5);
-const TOOLTIP: &str = "Overlay Monitor";
 /// How long after start the one trim of the working set waits, so start-up allocations are done by then.
 const START_UP_TRIM_DELAY: Duration = Duration::from_secs(5);
 /// The owner's icon, in the file's several sizes.
@@ -197,7 +196,7 @@ pub fn startup_failure_text(error: &(dyn Error + 'static), log_dir: Option<&Path
         texts.push(next.to_string());
         cause = next.source();
     }
-    let mut text = format!("Overlay Monitor could not start: {}", texts.join(": "));
+    let mut text = format!("{APP_NAME} could not start: {}", texts.join(": "));
     if let Some(dir) = log_dir {
         text = format!("{text}\r\n\r\nThe log is in {}.", dir.display());
     }
@@ -208,7 +207,7 @@ pub fn startup_failure_text(error: &(dyn Error + 'static), log_dir: Option<&Path
 fn fail_to_start(error: &(dyn Error + 'static), what: &str, log_dir: Option<&Path>) -> ExitCode {
     let text = startup_failure_text(error, log_dir);
     tracing::error!(what, ?error, "startup failed");
-    show_error("Overlay Monitor", &text);
+    show_error(APP_NAME, &text);
     ExitCode::FAILURE
 }
 
@@ -315,7 +314,7 @@ fn show_overlay(
     let window = MessageWindow::create().map_err(OpenError::MessageWindow)?;
     let overlay = OverlayWindow::create(window.sink()).map_err(OpenError::OverlayWindow)?;
     let icon = tray_icon_image().map_err(OpenError::TrayIcon)?;
-    let tray = TrayIcon::create(&window, TOOLTIP, &icon);
+    let tray = TrayIcon::create(&window, APP_NAME, &icon);
     // A session that ends kills the process soon after, and the session would outlive it; the loop may be too late.
     // A failure here cannot be reported, as the process is going.
     window.on_session_end(|| {

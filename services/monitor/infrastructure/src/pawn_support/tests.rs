@@ -233,7 +233,7 @@ fn each_status_says_what_to_do_about_it() {
     assert_eq!(said(PawnIoStatus::NotInstalled), "not installed");
     assert_eq!(
         said(PawnIoStatus::NeedsAdmin),
-        "installed, but Overlay Monitor is not running as administrator"
+        "installed, but FPS & Temp Overlay is not running as administrator"
     );
     assert_eq!(
         said(PawnIoStatus::Unanswered { reason: "x".into() }),

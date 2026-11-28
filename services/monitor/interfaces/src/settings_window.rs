@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use monitor_application::{Field, Line, PawnIoStatus, Settings, ShortcutKeys, StyleSettings};
+use monitor_application::{APP_NAME, Field, Line, PawnIoStatus, Settings, ShortcutKeys, StyleSettings};
 use platform_win32::Win32Error;
 use platform_win32::dialog::{DECORATIVE_ID, Dialog, DialogChange, DialogItem, DialogTemplate, ItemKind};
 use platform_win32::memory::trim_working_set;
@@ -513,7 +513,7 @@ pub(crate) fn settings_template() -> DialogTemplate {
         (cancel_left, BUTTONS_TOP, BUTTON_WIDTH, BUTTON_HEIGHT),
     ));
     DialogTemplate {
-        title: "Overlay Monitor settings".to_owned(),
+        title: format!("{APP_NAME} settings"),
         width: DIALOG_WIDTH,
         height: DIALOG_HEIGHT,
         items,
