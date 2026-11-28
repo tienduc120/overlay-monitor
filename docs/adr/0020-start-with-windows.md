@@ -1,6 +1,6 @@
 # 0020 - Start with Windows through a scheduled task
 
-- **Status**: accepted
+- **Status**: accepted; amended by 0023 (the task's name and run level)
 - **Date**: 2026-11-13
 
 ## Context

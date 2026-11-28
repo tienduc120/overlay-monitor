@@ -23,8 +23,9 @@ One file per decision, numbered, never edited after acceptance (supersede it wit
 | [0017](0017-remove-the-backend-template-parts.md) | Remove the backend template parts | accepted |
 | [0018](0018-the-settings-file.md) | The settings file | accepted |
 | [0019](0019-extra-readings.md) | Extra readings come only from calls already made | accepted |
-| [0020](0020-start-with-windows.md) | Start with Windows through a scheduled task | accepted |
+| [0020](0020-start-with-windows.md) | Start with Windows through a scheduled task | accepted; amended by 0023 |
 | [0021](0021-the-log-file.md) | The log file | accepted |
 | [0022](0022-a-lean-runtime.md) | A lean runtime | accepted |
+| [0023](0023-microsoft-store.md) | Releases through the Microsoft Store, with administrator by choice | accepted |
 
 Needs an ADR first: a new external dependency, a hosted service, the toolchain pin or a pinned tool moving, a change to a published contract, or a gate added, loosened, or removed.
