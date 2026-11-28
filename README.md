@@ -20,7 +20,7 @@ The overlay appears at the top-left. Drag it anywhere (it snaps to monitor edges
 | Ctrl+Shift+O | show or hide the overlay |
 | Ctrl+Shift+L | lock (clicks pass through) or unlock |
 
-**Uninstall:** untick Start with Windows and Run as administrator, which removes the app's Task Scheduler task, and choose Exit. Then uninstall the Store app from Start, which deletes its settings, or for the zip delete its folder, `%APPDATA%\OverlayMonitor` (settings), and `%LOCALAPPDATA%\OverlayMonitor` (log).
+**Uninstall:** untick Start with Windows and Run as administrator, which removes the app's Task Scheduler task, and choose Exit. Then uninstall the Store app from Start, which deletes its settings, or for the zip delete its folder, `%APPDATA%\OverlayMonitor` (settings), and `%LOCALAPPDATA%\OverlayMonitor` (log). A Store app installed after the zip shares those two folders with it, so they stay after uninstalling.
 
 It works over the desktop and borderless or windowed games, on x64. It does not draw over exclusive-fullscreen games, because it never injects anything into a game (nothing for anti-cheat to see).
 

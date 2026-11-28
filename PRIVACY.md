@@ -9,7 +9,7 @@ This policy covers FPS & Temp Overlay, the Windows app in this repository, wheth
 
 ## What the app keeps
 
-Its settings, in `%APPDATA%\OverlayMonitor\settings.toml`, and a log of what it did and which hardware it found, in `%LOCALAPPDATA%\OverlayMonitor\logs`, both on your PC. The log names no other app and holds no personal data beyond your hardware and Windows version. With the Store app, Windows keeps both in the app's own folder and deletes them when you uninstall it; with the zip, delete those folders.
+Its settings, in `%APPDATA%\OverlayMonitor\settings.toml`, and a log of what it did and which hardware it found, in `%LOCALAPPDATA%\OverlayMonitor\logs`, both on your PC. The log names no other app and holds no personal data beyond your hardware and Windows version. With the Store app, Windows keeps both in the app's own folder and deletes them when you uninstall it, unless those folders were already there from the zip: then the two share them, and they stay until you delete them.
 
 When **Start with Windows** or **Run as administrator** is on, the app registers a task named `FPS & Temp Overlay` in Task Scheduler, which starts it.
 
