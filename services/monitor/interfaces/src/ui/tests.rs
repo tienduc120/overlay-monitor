@@ -6,12 +6,13 @@ use std::time::{Duration, Instant};
 use monitor_application::testing::{FakeDriverStatus, FakeStartupTask, FakeSystemInfo, MemoryStore};
 use monitor_application::{
     Elevation, OverlayFrame, PawnIoStatus, ReadingReport, SamplerControl, Settings, ShortcutKeys, StartedAs,
-    SystemFacts, SystemSettings, TaskPlan, overlay_style,
+    SystemFacts, SystemSettings, TaskPlan, WindowPlace, overlay_style,
 };
 use platform_win32::dialog::{Dialog, DialogChange};
 use platform_win32::hotkey::{Hotkey, HotkeyError};
 use platform_win32::icon::Icon;
 use platform_win32::overlay::OverlayWindow;
+use platform_win32::placement::monitors;
 use platform_win32::tray::TrayIcon;
 use platform_win32::ui::{Flow, MessageWindow, UiEvent};
 
@@ -635,16 +636,26 @@ fn cancel_after_previews_restores_the_overlay_and_the_sampler() {
         (Some("First GPU"), Duration::from_secs(2), false)
     );
 
+    let place = settings_window_place(&rig);
+
     user_did(&mut rig, 2, DialogChange::Clicked);
 
+    let restored = Settings {
+        settings_window: place,
+        ..original.clone()
+    };
     assert_eq!(
         applied(&rig),
-        std::slice::from_ref(&original),
+        std::slice::from_ref(&restored),
         "the sampler follows the original again"
     );
-    assert_eq!(rig.ui.settings, original);
+    assert_eq!(rig.ui.settings, restored);
     assert_eq!(rig.ui.style, overlay_style(&original), "the overlay is drawn as before");
-    assert_eq!(rig.store.saved().len(), saves_before, "a cancel saves nothing");
+    assert_eq!(
+        rig.store.saved().get(saves_before..),
+        Some(std::slice::from_ref(&restored)),
+        "a cancel saves only where the window was"
+    );
     assert!(rig.ui.settings_window.is_none(), "the window closed");
 }
 
@@ -1226,4 +1237,84 @@ fn a_build_that_always_asks_ignores_the_administrator_command() {
 
     assert_eq!(flow, Flow::Continue);
     assert_eq!(rig.startup.calls(), Vec::<Option<TaskPlan>>::new());
+}
+
+/// Where the open settings window is now, as the settings keep it.
+fn settings_window_place(rig: &Rig) -> Option<WindowPlace> {
+    dialog(&rig.ui).placement().map(|place| WindowPlace {
+        monitor: place.monitor,
+        x: place.x,
+        y: place.y,
+    })
+}
+
+#[test]
+fn ok_remembers_where_the_settings_window_was() {
+    let mut rig = rig(settings_with_rare_shortcuts(true), MemoryStore::empty());
+    open_settings(&mut rig);
+    let place = settings_window_place(&rig);
+
+    user_did(&mut rig, 1, DialogChange::Clicked);
+
+    assert!(place.is_some());
+    assert_eq!(
+        rig.store.saved().last().map(|saved| saved.settings_window.clone()),
+        Some(place)
+    );
+}
+
+#[test]
+fn cancel_remembers_where_the_settings_window_was_too() {
+    let mut rig = rig(settings_with_rare_shortcuts(true), MemoryStore::empty());
+    open_settings(&mut rig);
+    let place = settings_window_place(&rig);
+
+    user_did(&mut rig, 2, DialogChange::Clicked);
+
+    assert!(place.is_some());
+    assert_eq!(
+        rig.store.saved().last().map(|saved| saved.settings_window.clone()),
+        Some(place)
+    );
+}
+
+#[test]
+fn the_settings_window_opens_where_it_was_closed() {
+    let first = monitors().into_iter().next().expect("a monitor");
+    let place = WindowPlace {
+        monitor: first.name,
+        x: 40,
+        y: 30,
+    };
+    let settings = Settings {
+        settings_window: Some(place.clone()),
+        ..settings_with_rare_shortcuts(true)
+    };
+    let mut rig = rig(settings, MemoryStore::empty());
+
+    open_settings(&mut rig);
+
+    assert_eq!(settings_window_place(&rig), Some(place));
+}
+
+#[test]
+fn exiting_with_the_settings_window_open_keeps_its_place_but_not_its_previews() {
+    let original = settings_with_rare_shortcuts(true);
+    let mut rig = rig(original.clone(), MemoryStore::empty());
+    open_settings(&mut rig);
+    dialog(&rig.ui).set_text(221, "2");
+    user_did(&mut rig, 221, DialogChange::Edited);
+    let place = settings_window_place(&rig);
+
+    let flow = rig.ui.apply(&rig.window, vec![Action::Exit]);
+
+    assert_eq!(flow, Flow::Exit);
+    assert!(place.is_some());
+    assert_eq!(
+        rig.store
+            .saved()
+            .last()
+            .map(|saved| (saved.settings_window.clone(), saved.update_interval)),
+        Some((place, original.update_interval))
+    );
 }

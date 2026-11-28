@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use monitor_application::{
-    Field, Line, LineSettings, LoadSettingsError, OverlayPosition, Settings, SettingsStore, ShortcutKeys,
-    StyleSettings, SystemSettings, load_settings,
+    Field, Line, LineSettings, LoadSettingsError, Settings, SettingsStore, ShortcutKeys, StyleSettings, SystemSettings,
+    WindowPlace, load_settings,
 };
 use monitor_domain::MemoryKind;
 
@@ -103,10 +103,15 @@ fn customised() -> Settings {
             fields: vec![Field::Used, Field::Sticks],
         },
     ];
-    settings.position = Some(OverlayPosition {
+    settings.position = Some(WindowPlace {
         monitor: String::from(r"\\.\DISPLAY2"),
         x: -30,
         y: 45,
+    });
+    settings.settings_window = Some(WindowPlace {
+        monitor: String::from(r"\\.\DISPLAY1"),
+        x: 300,
+        y: 120,
     });
     settings
 }
@@ -230,6 +235,7 @@ fn the_default_file_reads_as_documented() {
     }
     assert!(!text.contains("gpu ="), "{text}");
     assert!(!text.contains("[position]"), "{text}");
+    assert!(!text.contains("[settings_window]"), "{text}");
 }
 
 #[test]

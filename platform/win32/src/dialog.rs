@@ -11,7 +11,7 @@ use std::sync::Once;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     COLOR_WINDOWFRAME, CreateSolidBrush, DeleteObject, DrawFocusRect, FillRect, FrameRect, GetSysColorBrush, HBRUSH,
-    HGDIOBJ, InvalidateRect,
+    HGDIOBJ, InvalidateRect, MONITOR_DEFAULTTONEAREST, MonitorFromWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
@@ -27,17 +27,18 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_GROUPBOX, BS_OWNERDRAW, BS_PUSHBUTTON,
     CB_ADDSTRING, CB_ERR, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
     CreateDialogIndirectParamW, DS_CENTER, DS_MODALFRAME, DS_SETFONT, DestroyWindow, EN_CHANGE, ES_AUTOHSCROLL,
-    ES_NUMBER, GWLP_USERDATA, GetDlgCtrlID, GetDlgItem, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-    IDC_HAND, IsIconic, LoadCursorW, SW_RESTORE, SW_SHOW, SendMessageW, SetCursor, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowTextW, ShowWindow, WINDOW_LONG_PTR_INDEX, WM_CLOSE, WM_COMMAND, WM_DRAWITEM,
-    WM_INITDIALOG, WM_SETCURSOR, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
-    WS_VISIBLE, WS_VSCROLL,
+    ES_NUMBER, GWLP_USERDATA, GetDlgCtrlID, GetDlgItem, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
+    GetWindowTextW, IDC_HAND, IsIconic, LoadCursorW, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    SendMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+    WINDOW_LONG_PTR_INDEX, WM_CLOSE, WM_COMMAND, WM_DRAWITEM, WM_INITDIALOG, WM_SETCURSOR, WS_BORDER, WS_CAPTION,
+    WS_CHILD, WS_EX_APPWINDOW, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::PCWSTR;
 
 use crate::Win32Error;
 use crate::hotkey::HotkeyKeys;
 use crate::icon::WindowIcons;
+use crate::placement::{MonitorPlacement, monitors, named_monitor, resolve_window_origin};
 use crate::ui::{EventSink, MessageWindow, Queue, UiEvent};
 
 /// The id decorative items (labels, group boxes) carry, which Windows treats as "no control".
@@ -258,6 +259,19 @@ impl Dialog {
     /// # Errors
     /// The window could not be created.
     pub fn open(owner: &MessageWindow, template: &DialogTemplate) -> Result<Self, Win32Error> {
+        Self::open_at(owner, template, None)
+    }
+
+    /// Like [`Dialog::open`], but at `place` when its monitor is still there, the whole dialog kept on that monitor;
+    /// otherwise centred as `open` does.
+    ///
+    /// # Errors
+    /// The window could not be created.
+    pub fn open_at(
+        owner: &MessageWindow,
+        template: &DialogTemplate,
+        place: Option<&MonitorPlacement>,
+    ) -> Result<Self, Win32Error> {
         init_common_controls();
         // The template must be 4-byte aligned, which a `Vec<u8>` does not promise.
         let bytes = encode_template(template);
@@ -310,10 +324,56 @@ impl Dialog {
                 dialog.attach_arrows(item.id, before.id, (i32::from(min), i32::from(max)));
             }
         }
+        if place.is_some() {
+            dialog.move_to(place);
+        }
         // SAFETY: the window is ours; the calls have no other preconditions.
         unsafe { ShowWindow(window, SW_SHOW) }.as_bool();
         dialog.bring_to_front();
         Ok(dialog)
+    }
+
+    /// Moves the hidden dialog to `place` before it is shown, so it never appears centred first. A failure leaves it
+    /// centred.
+    fn move_to(&self, place: Option<&MonitorPlacement>) {
+        let mut rect = RECT::default();
+        // SAFETY: the window is alive and `rect` is a live local.
+        if unsafe { GetWindowRect(self.window, &raw mut rect) }.is_err() {
+            return;
+        }
+        let size = (
+            rect.right.saturating_sub(rect.left),
+            rect.bottom.saturating_sub(rect.top),
+        );
+        let (x, y) = resolve_window_origin(place, &monitors(), size, (rect.left, rect.top));
+        // SAFETY: the window is alive; only its position changes.
+        unsafe {
+            SetWindowPos(
+                self.window,
+                None,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+            )
+        }
+        .ok();
+    }
+
+    /// The monitor the dialog is on and its offset from that monitor's top-left, or `None` when Windows cannot say.
+    #[must_use]
+    pub fn placement(&self) -> Option<MonitorPlacement> {
+        let mut rect = RECT::default();
+        // SAFETY: the window is alive and `rect` is a live local.
+        unsafe { GetWindowRect(self.window, &raw mut rect) }.ok()?;
+        // SAFETY: a handle of a live window; the nearest monitor is always found.
+        let monitor = named_monitor(unsafe { MonitorFromWindow(self.window, MONITOR_DEFAULTTONEAREST) })?;
+        Some(MonitorPlacement {
+            monitor: monitor.name,
+            x: rect.left.saturating_sub(monitor.bounds.left),
+            y: rect.top.saturating_sub(monitor.bounds.top),
+        })
     }
 
     /// A bare or Shift-only key becomes Ctrl+key, so a shortcut can never be typed into a text field by accident.

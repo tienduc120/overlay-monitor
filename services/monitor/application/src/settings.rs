@@ -212,9 +212,10 @@ impl StyleSettings {
     }
 }
 
-/// Where the overlay sits: a monitor's name and the offset inside it.
+/// Where a window sits, so it opens there again: a monitor's device name and the offset of the window's top-left inside
+/// it, which survives a changed monitor setup.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OverlayPosition {
+pub struct WindowPlace {
     pub monitor: String,
     pub x: i32,
     pub y: i32,
@@ -251,7 +252,9 @@ pub struct Settings {
     pub system: SystemSettings,
     pub visible: bool,
     pub locked: bool,
-    pub position: Option<OverlayPosition>,
+    pub position: Option<WindowPlace>,
+    /// Where the settings window was when it last closed; it opens there again.
+    pub settings_window: Option<WindowPlace>,
 }
 
 /// An interval as the domain reads it; one too long for a `SignedDuration` is simply the longest allowed.
@@ -281,6 +284,7 @@ impl Settings {
             visible: true,
             locked: false,
             position: None,
+            settings_window: None,
         }
     }
 
@@ -302,6 +306,7 @@ impl Settings {
             show_hide,
             lock_unlock,
             position: self.position.filter(|p| !p.monitor.trim().is_empty()),
+            settings_window: self.settings_window.filter(|p| !p.monitor.trim().is_empty()),
             ..self
         }
     }

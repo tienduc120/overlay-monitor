@@ -4,11 +4,12 @@
 use std::time::Duration;
 
 use monitor_application::{
-    APP_NAME, Elevation, Field, Line, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings,
+    APP_NAME, Elevation, Field, Line, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings, WindowPlace,
 };
 use platform_win32::Win32Error;
 use platform_win32::dialog::{DECORATIVE_ID, Dialog, DialogChange, DialogItem, DialogTemplate, ItemKind};
 use platform_win32::memory::trim_working_set;
+use platform_win32::placement::MonitorPlacement;
 use platform_win32::text::installed_font_families;
 use platform_win32::ui::MessageWindow;
 
@@ -173,8 +174,13 @@ impl SettingsWindow {
         pawnio: &PawnIoStatus,
         elevation: Elevation,
     ) -> Result<Self, Win32Error> {
+        let place = settings.settings_window.as_ref().map(|place| MonitorPlacement {
+            monitor: place.monitor.clone(),
+            x: place.x,
+            y: place.y,
+        });
         let opened = Self {
-            dialog: Dialog::open(window, &settings_template())?,
+            dialog: Dialog::open_at(window, &settings_template(), place.as_ref())?,
             editor: SettingsEditor::new(settings.clone()),
             gpu_names: gpu_names.to_vec(),
             families: font_family_list(
@@ -283,6 +289,15 @@ impl SettingsWindow {
 
     pub(crate) fn bring_to_front(&self) {
         self.dialog.bring_to_front();
+    }
+
+    /// Where the window is now, so it opens there next time; `None` when Windows cannot say.
+    pub(crate) fn place(&self) -> Option<WindowPlace> {
+        self.dialog.placement().map(|place| WindowPlace {
+            monitor: place.monitor,
+            x: place.x,
+            y: place.y,
+        })
     }
 
     #[cfg(test)]
@@ -466,6 +481,7 @@ pub(crate) fn keep_live_view_state(edited: Settings, live: &Settings) -> Setting
         lock_unlock: live.lock_unlock,
         system: live.system,
         position: live.position.clone(),
+        settings_window: live.settings_window.clone(),
         ..edited
     }
 }

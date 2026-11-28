@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use monitor_application::{
-    Elevation, Field, Line, LineSettings, OverlayPosition, PawnIoStatus, Settings, ShortcutKeys, StyleSettings,
-    SystemSettings,
+    Elevation, Field, Line, LineSettings, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings,
+    WindowPlace,
 };
 use platform_win32::dialog::{DECORATIVE_ID, DialogChange, ItemKind};
 use platform_win32::text::installed_font_families;
@@ -311,11 +311,16 @@ fn the_live_view_state_wins_over_the_edited_copy() {
     let live = Settings {
         visible: false,
         locked: true,
+        settings_window: Some(WindowPlace {
+            monitor: r"\\.\DISPLAY1".to_owned(),
+            x: 5,
+            y: 6,
+        }),
         system: SystemSettings {
             show_tray_icon: false,
             ..SystemSettings::default()
         },
-        position: Some(OverlayPosition {
+        position: Some(WindowPlace {
             monitor: r"\\.\DISPLAY2".to_owned(),
             x: 10,
             y: 20,

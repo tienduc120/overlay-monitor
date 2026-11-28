@@ -62,6 +62,7 @@ fn the_defaults_are_the_specs() {
     assert!(s.visible);
     assert!(!s.locked);
     assert_eq!(s.position, None);
+    assert_eq!(s.settings_window, None);
 }
 
 #[test]
@@ -142,15 +143,20 @@ fn an_invalid_or_repeated_shortcut_falls_back_to_the_defaults() {
 fn an_empty_gpu_or_monitor_name_means_none() {
     let s = Settings {
         gpu: Some(String::new()),
-        position: Some(super::OverlayPosition {
+        position: Some(super::WindowPlace {
             monitor: String::new(),
             x: 1,
             y: 2,
         }),
+        settings_window: Some(super::WindowPlace {
+            monitor: String::from("  "),
+            x: 3,
+            y: 4,
+        }),
         ..Settings::default()
     }
     .normalized(MemoryKind::Ddr5);
-    assert_eq!((s.gpu, s.position), (None, None));
+    assert_eq!((s.gpu, s.position, s.settings_window), (None, None, None));
 }
 
 #[test]

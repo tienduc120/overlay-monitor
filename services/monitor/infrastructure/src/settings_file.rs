@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use monitor_application::{
-    Field, Line, LineSettings, LoadSettingsError, OverlayPosition, SaveSettingsError, Settings, SettingsStore,
-    ShortcutKeys, StyleSettings, SystemSettings, line_fields,
+    Field, Line, LineSettings, LoadSettingsError, SaveSettingsError, Settings, SettingsStore, ShortcutKeys,
+    StyleSettings, SystemSettings, WindowPlace, line_fields,
 };
 use monitor_domain::Rgb;
 use serde::{Deserialize, Serialize};
@@ -104,6 +104,8 @@ struct SettingsFile {
     lines: LinesFile,
     #[serde(skip_serializing_if = "Option::is_none")]
     position: Option<PositionFile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings_window: Option<PositionFile>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -275,8 +277,16 @@ fn lines_of(file: &LinesFile, defaults: &[LineSettings]) -> Vec<LineSettings> {
         .collect()
 }
 
-fn position_of(file: PositionFile) -> Option<OverlayPosition> {
-    Some(OverlayPosition {
+fn place_file(place: &WindowPlace) -> PositionFile {
+    PositionFile {
+        monitor: Some(place.monitor.clone()),
+        x: Some(Number::Whole(i64::from(place.x))),
+        y: Some(Number::Whole(i64::from(place.y))),
+    }
+}
+
+fn position_of(file: PositionFile) -> Option<WindowPlace> {
+    Some(WindowPlace {
         monitor: file.monitor?,
         x: file.x.map_or(0, |n| saturating_i32(n.whole())),
         y: file.y.map_or(0, |n| saturating_i32(n.whole())),
@@ -315,6 +325,7 @@ impl SettingsFile {
             style: style_of(self.style, &defaults.style),
             lines: lines_of(&self.lines, &defaults.lines),
             position: self.position.and_then(position_of),
+            settings_window: self.settings_window.and_then(position_of),
         }
     }
 
@@ -351,11 +362,8 @@ impl SettingsFile {
                 background_opacity_percent: Some(Number::Whole(i64::from(style.background_opacity_percent))),
             },
             lines,
-            position: settings.position.as_ref().map(|p| PositionFile {
-                monitor: Some(p.monitor.clone()),
-                x: Some(Number::Whole(i64::from(p.x))),
-                y: Some(Number::Whole(i64::from(p.y))),
-            }),
+            position: settings.position.as_ref().map(place_file),
+            settings_window: settings.settings_window.as_ref().map(place_file),
         }
     }
 }

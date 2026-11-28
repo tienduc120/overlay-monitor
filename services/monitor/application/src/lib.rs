@@ -20,8 +20,8 @@ pub use ports::{
 };
 pub use sample::{Outcome, OverlayFrame, ReadingReport, Sampler, SamplerControl, is_news};
 pub use settings::{
-    Field, InvalidShortcut, Line, LineSettings, LoadSettingsError, OverlayPosition, SaveSettingsError, Settings,
-    ShortcutKeys, StyleSettings, SystemSettings, blank_frame, line_fields, load_settings, overlay_style,
+    Field, InvalidShortcut, Line, LineSettings, LoadSettingsError, SaveSettingsError, Settings, ShortcutKeys,
+    StyleSettings, SystemSettings, WindowPlace, blank_frame, line_fields, load_settings, overlay_style,
 };
 pub use startup::{Elevation, StartedAs, TaskPlan};
 pub use style::OverlayStyle;

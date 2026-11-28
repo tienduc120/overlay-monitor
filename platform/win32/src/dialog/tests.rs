@@ -10,6 +10,7 @@ use super::{
     Dialog, DialogChange, DialogItem, DialogTemplate, ItemKind, colorref_from_rgb, encode_template, rgb_from_colorref,
 };
 use crate::hotkey::HotkeyKeys;
+use crate::placement::{MonitorPlacement, monitors};
 use crate::ui::{Flow, MessageWindow, UiEvent, run_message_loop};
 
 const CHECK: u16 = 10;
@@ -459,4 +460,35 @@ fn a_click_on_a_swatch_reaches_the_loop() {
             UiEvent::Wake
         ]
     );
+}
+
+#[test]
+fn a_dialog_opens_at_a_saved_place_and_says_where_it_is() {
+    let window = MessageWindow::create().unwrap();
+    let first = monitors().into_iter().next().expect("a monitor");
+    let place = MonitorPlacement {
+        monitor: first.name,
+        x: 40,
+        y: 30,
+    };
+
+    let dialog = Dialog::open_at(&window, &template(), Some(&place)).unwrap();
+
+    assert_eq!(dialog.placement(), Some(place));
+}
+
+#[test]
+fn a_dialog_whose_saved_monitor_is_gone_opens_where_windows_centres_it() {
+    let window = MessageWindow::create().unwrap();
+    let gone = MonitorPlacement {
+        monitor: String::from(r"\.\DISPLAY99"),
+        x: 40,
+        y: 30,
+    };
+
+    let centred = Dialog::open(&window, &template()).unwrap().placement();
+    let fallen_back = Dialog::open_at(&window, &template(), Some(&gone)).unwrap().placement();
+
+    assert!(centred.is_some());
+    assert_eq!(fallen_back, centred);
 }

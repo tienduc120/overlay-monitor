@@ -384,7 +384,10 @@ impl Ui {
             Action::CopyDiagnostics => self.copy_diagnostics(window),
             Action::ShowMenu { x, y } => return self.choose_from_menu(window, x, y),
             Action::ToggleAdministrator => return self.toggle_administrator(),
-            Action::Exit => return Flow::Exit,
+            Action::Exit => {
+                self.remember_settings_window();
+                return Flow::Exit;
+            }
         }
         Flow::Continue
     }
@@ -468,11 +471,26 @@ impl Ui {
         }
     }
 
-    /// Closes the settings window, if one is open, and gives its memory back.
+    /// Keeps where the open settings window is, before the app exits with it open. The save holds the settings it
+    /// opened with, so its previews are not kept.
+    fn remember_settings_window(&mut self) {
+        let Some(place) = self.settings_window.as_ref().and_then(SettingsWindow::place) else {
+            return;
+        };
+        self.settings.settings_window = Some(place);
+        self.save_settings();
+    }
+
+    /// Closes the settings window, if one is open, remembering where it was so it opens there next time, and gives its
+    /// memory back.
     fn close_settings_window(&mut self) {
-        if let Some(open) = self.settings_window.take()
-            && let Err(error) = close_settings_window(open)
-        {
+        let Some(open) = self.settings_window.take() else {
+            return;
+        };
+        if let Some(place) = open.place() {
+            self.settings.settings_window = Some(place);
+        }
+        if let Err(error) = close_settings_window(open) {
             tracing::warn!(
                 ?error,
                 "the working set was not trimmed after the settings window closed"
@@ -480,8 +498,8 @@ impl Ui {
         }
     }
 
-    /// OK keeps and saves the edited settings; Cancel goes back to the ones the window opened with and saves nothing.
-    /// Either closes the window first, so the save sees no window open.
+    /// OK keeps and saves the edited settings; Cancel goes back to the ones the window opened with and saves only where
+    /// the window was. Either closes the window first, so the save sees no window open.
     fn on_settings_event(&mut self, window: &MessageWindow, control: u16, change: DialogChange) {
         let Some(open) = self.settings_window.as_mut() else {
             return;
@@ -494,6 +512,7 @@ impl Ui {
                 self.close_settings_window();
                 self.restore_shortcuts(window);
                 self.follow(window, original);
+                self.save_settings();
             }
             WindowOutcome::InstallPawnio => {
                 if let Err(error) = open_url(PAWNIO_URL) {

@@ -1,4 +1,4 @@
-use super::{MonitorPlacement, NamedMonitor, resolve_origin};
+use super::{MonitorPlacement, NamedMonitor, resolve_origin, resolve_window_origin};
 use crate::snap::Rect;
 
 fn monitors() -> Vec<NamedMonitor> {
@@ -63,4 +63,43 @@ fn a_negative_offset_is_pulled_back_to_the_monitors_edge() {
     let at = resolve_origin(Some(&saved(r"\.\DISPLAY2", -40, -5)), &monitors(), (8, 8));
 
     assert_eq!(at, (2560, 0));
+}
+
+#[test]
+fn a_window_goes_to_its_saved_offset_when_it_fits_there() {
+    let at = resolve_window_origin(Some(&saved(r"\.\DISPLAY2", 100, 50)), &monitors(), (500, 400), (8, 8));
+
+    assert_eq!(at, (2660, 50));
+}
+
+#[test]
+fn a_window_that_would_cross_its_monitors_edge_is_pushed_back_whole() {
+    let at = resolve_window_origin(Some(&saved(r"\.\DISPLAY2", 1800, 900)), &monitors(), (500, 400), (8, 8));
+
+    assert_eq!(
+        at,
+        (4480 - 500, 1080 - 400),
+        "the monitor shrank since the place was saved"
+    );
+}
+
+#[test]
+fn a_window_larger_than_its_monitor_keeps_its_title_bar_in_the_top_left() {
+    let at = resolve_window_origin(
+        Some(&saved(r"\.\DISPLAY2", 300, 300)),
+        &monitors(),
+        (3000, 2000),
+        (8, 8),
+    );
+
+    assert_eq!(at, (2560, 0));
+}
+
+#[test]
+fn a_window_whose_monitor_is_gone_goes_to_the_fallback() {
+    assert_eq!(
+        resolve_window_origin(Some(&saved(r"\.\DISPLAY9", 10, 10)), &monitors(), (500, 400), (8, 8)),
+        (8, 8)
+    );
+    assert_eq!(resolve_window_origin(None, &monitors(), (500, 400), (8, 8)), (8, 8));
 }

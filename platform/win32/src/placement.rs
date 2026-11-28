@@ -45,7 +45,36 @@ pub fn resolve_origin(saved: Option<&MonitorPlacement>, monitors: &[NamedMonitor
 
 /// `start + offset`, held to the monitor's span from `start` to its last pixel.
 fn within(start: i32, end: i32, offset: i32) -> i32 {
-    let last = end.saturating_sub(1).max(start);
+    fit(start, end, offset, 1)
+}
+
+/// Where a window of `size` goes: like [`resolve_origin`], but the whole window is kept on the saved monitor, so one
+/// that would cross its edge, because the monitor is smaller than when the place was saved, is pushed back. A window
+/// larger than its monitor keeps its top-left, and so its title bar, at the monitor's top-left.
+pub fn resolve_window_origin(
+    saved: Option<&MonitorPlacement>,
+    monitors: &[NamedMonitor],
+    size: (i32, i32),
+    fallback: (i32, i32),
+) -> (i32, i32) {
+    let Some((saved, monitor)) = saved.and_then(|saved| {
+        monitors
+            .iter()
+            .find(|monitor| monitor.name == saved.monitor)
+            .map(|monitor| (saved, monitor))
+    }) else {
+        return fallback;
+    };
+    let bounds = monitor.bounds;
+    (
+        fit(bounds.left, bounds.right, saved.x, size.0),
+        fit(bounds.top, bounds.bottom, saved.y, size.1),
+    )
+}
+
+/// `start + offset` for something `length` long, held so that it ends by `end`, or at `start` when it is longer.
+fn fit(start: i32, end: i32, offset: i32, length: i32) -> i32 {
+    let last = end.saturating_sub(length).max(start);
     start.saturating_add(offset).clamp(start, last)
 }
 
