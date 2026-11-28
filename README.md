@@ -6,14 +6,14 @@ A small always-on-top readout of FPS, CPU, GPU, and memory load and temperature,
 
 ## Install
 
-- **Microsoft Store** (Windows 10 2004 or later): [FPS & Temp Overlay](https://apps.microsoft.com/detail/9PB4C38HZ9LX), or `winget install --source msstore 9PB4C38HZ9LX`. Signed by Microsoft and updated by the Store. It starts without an administrator prompt and shows the loads, the memory use, and the GPU. **Settings → Run as administrator** adds FPS and the CPU and memory temperatures: Windows asks once, and from then on the app starts as administrator without asking.
+- **Microsoft Store** (Windows 10 2004 or later): [FPS & Temp Overlay](https://apps.microsoft.com/detail/9PB4C38HZ9LX), or `winget install --source msstore 9PB4C38HZ9LX`. Signed by Microsoft and updated by the Store. It starts without an administrator prompt and shows the loads, the memory use, and the GPU. **Run as administrator**, in the right-click menu or the settings, adds FPS and the CPU and memory temperatures: Windows asks once, and from then on the app starts as administrator without asking.
 - **Zip** (Windows 10 1809 or later): download `overlay-monitor-<version>-windows-x64.zip` from [Releases](https://github.com/tienduc120/overlay-monitor/releases/latest) and unzip it anywhere, keeping the `modules` folder next to the exe. Run `overlay-monitor.exe` and accept the administrator prompt, which it shows at every start. The exe is not code-signed: if Windows says "Windows protected your PC", choose **More info → Run anyway**.
 
 **Optional, for CPU and memory temperatures:** install the [PawnIO](https://pawnio.eu) driver, version 2.1.0 or later.
 
 ## Use
 
-The overlay appears at the top-left. Drag it anywhere (it snaps to monitor edges and remembers its place). Right-click it, or the tray icon, for **Settings…**, **Lock position**, **Copy diagnostics**, and **Exit**. **Settings → Start with Windows** starts it at sign-in with no prompt. **Show tray icon** (on by default) can hide the icon; the overlay's right-click menu and the shortcuts below still reach everything.
+The overlay appears at the top-left. Drag it anywhere (it snaps to monitor edges and remembers its place). Right-click it, or the tray icon, for **Lock position**, **Run as administrator**, **Settings…**, **Copy diagnostics**, and **Exit**. **Settings → Start with Windows** starts it at sign-in with no prompt. **Show tray icon** (on by default) can hide the icon; the overlay's right-click menu and the shortcuts below still reach everything.
 
 | Shortcut | Does |
 | --- | --- |

@@ -18,8 +18,8 @@ use platform_win32::ui::{Flow, MessageWindow, UiEvent};
 use crate::{OverlayView, hotkey_keys};
 
 use super::{
-    Action, COPY_DIAGNOSTICS, ErrorLog, LOCK_HOTKEY, SETTINGS, SHOW_HIDE_HOTKEY, Ui, UiParts, UiState, frames_stalled,
-    menu_items, readings_or_silence, restore_focus_after,
+    Action, AdminEntry, COPY_DIAGNOSTICS, ErrorLog, LOCK_HOTKEY, SETTINGS, SHOW_HIDE_HOTKEY, Ui, UiParts, UiState,
+    frames_stalled, menu_items, readings_or_silence, restore_focus_after,
 };
 
 const SIGN_IN: TaskPlan = TaskPlan {
@@ -74,10 +74,16 @@ fn both_menus_open_at_the_pointer() {
 
 #[test]
 fn the_menu_offers_settings() {
-    let items = menu_items(&UiState {
-        visible: true,
-        locked: false,
-    });
+    let items = menu_items(
+        &UiState {
+            visible: true,
+            locked: false,
+        },
+        AdminEntry {
+            on: false,
+            changeable: true,
+        },
+    );
     assert_eq!(
         items
             .iter()
@@ -86,6 +92,7 @@ fn the_menu_offers_settings() {
         vec![
             (1, "Show overlay", true),
             (3, "Lock position", false),
+            (6, "Run as administrator", false),
             (4, "Settings\u{2026}", false),
             (5, "Copy diagnostics", false),
             (2, "Exit", false)
@@ -434,11 +441,17 @@ fn an_unknown_hotkey_does_nothing() {
 }
 
 #[test]
-fn the_menu_shows_both_checks() {
-    let items = menu_items(&UiState {
-        visible: true,
-        locked: true,
-    });
+fn the_menu_shows_every_check() {
+    let items = menu_items(
+        &UiState {
+            visible: true,
+            locked: true,
+        },
+        AdminEntry {
+            on: true,
+            changeable: true,
+        },
+    );
 
     assert_eq!(
         items
@@ -448,6 +461,7 @@ fn the_menu_shows_both_checks() {
         vec![
             (1, "Show overlay", true),
             (3, "Lock position", true),
+            (6, "Run as administrator", true),
             (4, "Settings\u{2026}", false),
             (5, "Copy diagnostics", false),
             (2, "Exit", false)
@@ -1112,4 +1126,104 @@ fn copying_the_diagnostics_asks_the_sampler_and_does_not_hang_on_silence() {
     };
     assert!(report.starts_with("FPS & Temp Overlay 0.1.0\r\n"), "{report}");
     assert!(report.contains("  Sampler: did not answer within 2 s\r\n"), "{report}");
+}
+
+#[test]
+fn a_build_that_always_asks_shows_administrator_ticked_and_greyed() {
+    let items = menu_items(
+        &UiState {
+            visible: true,
+            locked: false,
+        },
+        AdminEntry {
+            on: true,
+            changeable: false,
+        },
+    );
+
+    let greyed: Vec<(u16, bool)> = items
+        .iter()
+        .filter(|item| !item.enabled)
+        .map(|item| (item.id, item.checked))
+        .collect();
+    assert_eq!(greyed, [(6, true)]);
+}
+
+#[test]
+fn the_menu_command_for_administrator_asks_to_toggle_it() {
+    let mut s = UiState {
+        visible: true,
+        locked: false,
+    };
+
+    assert_eq!(s.on_command(6), vec![Action::ToggleAdministrator]);
+}
+
+fn administrator_on(settings: Settings) -> Settings {
+    Settings {
+        system: SystemSettings {
+            run_as_administrator: true,
+            ..settings.system
+        },
+        ..settings
+    }
+}
+
+#[test]
+fn the_menu_turns_administrator_on_and_hands_off_to_the_task() {
+    let mut rig = rig(settings_with_rare_shortcuts(true), MemoryStore::empty());
+
+    let flow = rig.ui.apply(&rig.window, vec![Action::ToggleAdministrator]);
+
+    assert_eq!(rig.startup.calls(), [Some(ADMIN)]);
+    assert_eq!(flow, Flow::Exit);
+    assert!(rig.ui.hands_off());
+    assert_eq!(
+        rig.store.saved().last().map(|saved| saved.system.run_as_administrator),
+        Some(true)
+    );
+}
+
+#[test]
+fn the_menu_turns_administrator_off_and_the_app_runs_on() {
+    let mut rig = rig(
+        administrator_on(settings_with_rare_shortcuts(true)),
+        MemoryStore::empty(),
+    );
+    rig.ui.started = StartedAs {
+        elevated: true,
+        by_task: true,
+    };
+
+    let flow = rig.ui.apply(&rig.window, vec![Action::ToggleAdministrator]);
+
+    assert_eq!(rig.startup.calls(), [None]);
+    assert_eq!(flow, Flow::Continue);
+    assert_eq!(
+        rig.store.saved().last().map(|saved| saved.system.run_as_administrator),
+        Some(false)
+    );
+}
+
+#[test]
+fn a_refused_prompt_from_the_menu_changes_nothing() {
+    let mut rig = rig(settings_with_rare_shortcuts(true), MemoryStore::empty());
+    rig.ui.startup = Box::new(FakeStartupTask::failing());
+
+    let flow = rig.ui.apply(&rig.window, vec![Action::ToggleAdministrator]);
+
+    assert_eq!(flow, Flow::Continue);
+    assert!(!rig.ui.hands_off());
+    assert!(!rig.ui.settings.system.run_as_administrator);
+}
+
+#[test]
+fn a_build_that_always_asks_ignores_the_administrator_command() {
+    let mut rig = rig(settings_with_rare_shortcuts(true), MemoryStore::empty());
+    rig.ui.elevation = Elevation::Always;
+
+    let flow = rig.ui.apply(&rig.window, vec![Action::ToggleAdministrator]);
+
+    assert_eq!(flow, Flow::Continue);
+    assert_eq!(rig.startup.calls(), Vec::<Option<TaskPlan>>::new());
 }

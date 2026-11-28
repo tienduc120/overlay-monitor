@@ -26,6 +26,7 @@ const EXIT: u16 = 2;
 const LOCK: u16 = 3;
 const SETTINGS: u16 = 4;
 const COPY_DIAGNOSTICS: u16 = 5;
+const RUN_AS_ADMINISTRATOR: u16 = 6;
 /// A sampler busy in a slow read still answers within this; a longer wait would freeze the menu.
 const REPORT_WAIT: Duration = Duration::from_secs(2);
 /// One healthy sample may wait 500 ms for each of two hardware locks, longer than three intervals of 0.25 s.
@@ -62,6 +63,8 @@ pub enum Action {
     OpenSettings,
     /// Put the diagnostics report on the clipboard.
     CopyDiagnostics,
+    /// Turn Run as administrator on or off, as the menu entry does.
+    ToggleAdministrator,
     Exit,
 }
 
@@ -86,6 +89,7 @@ impl UiState {
             LOCK => self.toggle_lock(),
             SETTINGS => vec![Action::OpenSettings],
             COPY_DIAGNOSTICS => vec![Action::CopyDiagnostics],
+            RUN_AS_ADMINISTRATOR => vec![Action::ToggleAdministrator],
             EXIT => vec![Action::Exit],
             _ => Vec::new(),
         }
@@ -108,34 +112,32 @@ impl UiState {
     }
 }
 
+/// How the menu shows Run as administrator: ticked or not, and whether it can be changed, which a build that always
+/// asks for administrator does not allow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdminEntry {
+    pub on: bool,
+    pub changeable: bool,
+}
+
 /// The menu both the tray icon and the overlay open.
-pub fn menu_items(state: &UiState) -> Vec<MenuItem> {
+pub fn menu_items(state: &UiState, admin: AdminEntry) -> Vec<MenuItem> {
+    let entry = |id: u16, text: &str, checked: bool| MenuItem {
+        id,
+        text: String::from(text),
+        checked,
+        enabled: true,
+    };
     vec![
+        entry(SHOW_OVERLAY, "Show overlay", state.visible),
+        entry(LOCK, "Lock position", state.locked),
         MenuItem {
-            id: SHOW_OVERLAY,
-            text: String::from("Show overlay"),
-            checked: state.visible,
+            enabled: admin.changeable,
+            ..entry(RUN_AS_ADMINISTRATOR, "Run as administrator", admin.on)
         },
-        MenuItem {
-            id: LOCK,
-            text: String::from("Lock position"),
-            checked: state.locked,
-        },
-        MenuItem {
-            id: SETTINGS,
-            text: String::from("Settings\u{2026}"),
-            checked: false,
-        },
-        MenuItem {
-            id: COPY_DIAGNOSTICS,
-            text: String::from("Copy diagnostics"),
-            checked: false,
-        },
-        MenuItem {
-            id: EXIT,
-            text: String::from("Exit"),
-            checked: false,
-        },
+        entry(SETTINGS, "Settings\u{2026}", false),
+        entry(COPY_DIAGNOSTICS, "Copy diagnostics", false),
+        entry(EXIT, "Exit", false),
     ]
 }
 
@@ -381,6 +383,7 @@ impl Ui {
             Action::OpenSettings => self.open_settings(window),
             Action::CopyDiagnostics => self.copy_diagnostics(window),
             Action::ShowMenu { x, y } => return self.choose_from_menu(window, x, y),
+            Action::ToggleAdministrator => return self.toggle_administrator(),
             Action::Exit => return Flow::Exit,
         }
         Flow::Continue
@@ -389,7 +392,7 @@ impl Ui {
     /// Shows the menu and applies the command chosen from it, if any. Whatever window the user was in goes back in
     /// front once it closes, because showing the menu made this app's hidden window the foreground.
     fn choose_from_menu(&mut self, window: &MessageWindow, x: i32, y: i32) -> Flow {
-        let items = menu_items(&self.state);
+        let items = menu_items(&self.state, self.admin_entry());
         let before = ForegroundWindow::current();
         let choice = show_popup_menu(window, &items, x, y);
         if restore_focus_after(choice)
@@ -536,6 +539,41 @@ impl Ui {
         }
         self.follow(window, edited.clone());
         self.save_settings();
+    }
+
+    /// How the menu shows Run as administrator: always ticked and fixed in a build that always asks for it.
+    fn admin_entry(&self) -> AdminEntry {
+        let chosen = self.elevation == Elevation::Chosen;
+        AdminEntry {
+            on: !chosen || self.settings.system.run_as_administrator,
+            changeable: chosen,
+        }
+    }
+
+    /// The menu's Run as administrator: changes the task as the settings window's OK would, with one prompt when it
+    /// needs one, and asks to hand off to the task when it was just turned on. While the settings window is open it is
+    /// brought to the front instead, since it holds its own copy of the choice.
+    fn toggle_administrator(&mut self) -> Flow {
+        if self.elevation == Elevation::Always {
+            return Flow::Continue;
+        }
+        if let Some(open) = &self.settings_window {
+            open.bring_to_front();
+            return Flow::Continue;
+        }
+        let original = self.settings.system;
+        let edited = SystemSettings {
+            run_as_administrator: !original.run_as_administrator,
+            ..original
+        };
+        if let Err(problem) = self.change_startup_task(original, edited) {
+            tracing::warn!(problem, "run as administrator was not changed");
+            return Flow::Continue;
+        }
+        self.settings.system = edited;
+        self.save_settings();
+        self.hand_off = edited.run_as_administrator && self.elevation.hands_off_to_task(edited, self.started);
+        if self.hand_off { Flow::Exit } else { Flow::Continue }
     }
 
     /// Changes the Task Scheduler task when the start-up choices call for a different one, or says why it could not,
