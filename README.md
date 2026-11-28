@@ -4,22 +4,25 @@ A small always-on-top readout of FPS, CPU, GPU, and memory load and temperature,
 
 ![The overlay over a dark and a light background](docs/images/overlay.png)
 
-## Download and run
+## Install
 
-1. **Optional, for CPU and memory temperatures:** install the [PawnIO](https://pawnio.eu) driver, version 2.1.0 or later.
-2. Download `overlay-monitor-<version>-windows-x64.zip` from [Releases](https://github.com/tienduc120/overlay-monitor/releases/latest) and unzip it anywhere. Keep the `modules` folder next to the exe.
-3. Run `overlay-monitor.exe` and accept the administrator prompt (FPS and the PawnIO sensors need it). The exe is not code-signed yet: if Windows says "Windows protected your PC", choose **More info → Run anyway**.
-4. The overlay appears at the top-left. Drag it anywhere (it snaps to monitor edges and remembers its place). Right-click it, or the tray icon, for **Settings…**, **Lock position**, **Copy diagnostics**, and **Exit**.
-5. **Settings → Start with Windows** starts it at sign-in with no administrator prompt. **Show tray icon** (on by default) can hide the icon; the overlay's right-click menu and the shortcuts below still reach everything.
+- **Microsoft Store** (Windows 10 2004 or later): [FPS & Temp Overlay](https://apps.microsoft.com/detail/9PB4C38HZ9LX), or `winget install --source msstore 9PB4C38HZ9LX`. Signed by Microsoft and updated by the Store. It starts without an administrator prompt and shows the loads, the memory use, and the GPU. **Settings → Run as administrator** adds FPS and the CPU and memory temperatures: Windows asks once, and from then on the app starts as administrator without asking.
+- **Zip** (Windows 10 1809 or later): download `overlay-monitor-<version>-windows-x64.zip` from [Releases](https://github.com/tienduc120/overlay-monitor/releases/latest) and unzip it anywhere, keeping the `modules` folder next to the exe. Run `overlay-monitor.exe` and accept the administrator prompt, which it shows at every start. The exe is not code-signed: if Windows says "Windows protected your PC", choose **More info → Run anyway**.
+
+**Optional, for CPU and memory temperatures:** install the [PawnIO](https://pawnio.eu) driver, version 2.1.0 or later.
+
+## Use
+
+The overlay appears at the top-left. Drag it anywhere (it snaps to monitor edges and remembers its place). Right-click it, or the tray icon, for **Settings…**, **Lock position**, **Copy diagnostics**, and **Exit**. **Settings → Start with Windows** starts it at sign-in with no prompt. **Show tray icon** (on by default) can hide the icon; the overlay's right-click menu and the shortcuts below still reach everything.
 
 | Shortcut | Does |
 | --- | --- |
 | Ctrl+Shift+O | show or hide the overlay |
 | Ctrl+Shift+L | lock (clicks pass through) or unlock |
 
-**Uninstall:** untick Start with Windows, choose Exit, then delete the folder, `%APPDATA%\OverlayMonitor` (settings), and `%LOCALAPPDATA%\OverlayMonitor` (log).
+**Uninstall:** untick Start with Windows and Run as administrator, which removes the app's Task Scheduler task, and choose Exit. Then uninstall the Store app from Start, which deletes its settings, or for the zip delete its folder, `%APPDATA%\OverlayMonitor` (settings), and `%LOCALAPPDATA%\OverlayMonitor` (log).
 
-Works over the desktop and borderless or windowed games, on Windows 10 1809 or later (x64). It does not draw over exclusive-fullscreen games, because it never injects anything into a game (nothing for anti-cheat to see).
+It works over the desktop and borderless or windowed games, on x64. It does not draw over exclusive-fullscreen games, because it never injects anything into a game (nothing for anti-cheat to see).
 
 ## What it shows
 
@@ -79,16 +82,18 @@ You need rustup (it reads `rust-toolchain.toml`), Git, and the Visual Studio Bui
 
 ```powershell
 cargo xtask modules                                       # download and hash-check the PawnIO modules into target\*\modules
-cargo build -p monitor-api --release --features elevated  # target\release\overlay-monitor.exe, asks for administrator
+cargo build -p monitor-api --release --features elevated  # target\release\overlay-monitor.exe, the zip's: asks for administrator
+cargo build -p monitor-api --release                      # the Store's: starts as the user
+cargo xtask msix                                          # target\msix\overlay-monitor-v<version>-x64.msix from the Store build
 cargo nextest run -p <crate>                              # tests (admin and hardware tests are #[ignore])
 cargo xtask verify                                        # every gate; --full adds supply chain, docs, and the rules proof
 ```
 
-Without `--features elevated` the exe runs as the current user, and the CPU and memory temperatures show `—`. Read [AGENTS.md](AGENTS.md) before changing code.
+Without `--features elevated` the exe starts as the current user, as the Store version does, and FPS and the CPU and memory temperatures show `—` until **Run as administrator** is on. `cargo xtask msix --register` installs the staged package on this PC in Developer Mode. The release workflow builds both downloads; the Store package is uploaded to Partner Center by hand ([ADR-0023](docs/adr/0023-microsoft-store.md)). Read [AGENTS.md](AGENTS.md) before changing code.
 
 ## License and credits
 
-MIT, Copyright (c) 2026 Luu Tien Duc. See [LICENSE](LICENSE). The release zip also carries PawnIO's modules under LGPL-2.1 ([NOTICE.md](NOTICE.md)).
+MIT, Copyright (c) 2026 Luu Tien Duc. See [LICENSE](LICENSE). The release zip and the Store package also carry PawnIO's modules under LGPL-2.1 ([NOTICE.md](NOTICE.md)).
 
 <details>
 <summary>Credits</summary>
@@ -108,6 +113,7 @@ Material that is copied or adapted is listed in [NOTICE.md](NOTICE.md) with its 
 | Source | What shaped us |
 | --- | --- |
 | [go-base](https://github.com/tienduc120/go-base) | every rule proven by a fixture, one command surface, the agent guard, the layer rules |
+| [cuakey](https://github.com/tienduc120/cuakey) (MIT, same author) | the Microsoft Store package and its packing step, telling a packaged run, the elevation check and command-line quoting (adapted; see NOTICE.md) |
 | [matklad's cargo xtask](https://github.com/matklad/cargo-xtask) | tooling in Rust, run with `cargo xtask` instead of Make |
 | [zed](https://github.com/zed-industries/zed) | forbidden crate edges checked from the dependency graph; no `mod.rs` files |
 | [openai/codex](https://github.com/openai/codex) | `unwrap_used`/`expect_used` at deny with test exemptions; cargo-deny `wrappers`; the clean-worktree check in CI |
