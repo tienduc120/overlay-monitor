@@ -37,6 +37,17 @@ pub(crate) const FILES: [(&str, &str); 5] = [
     ),
 ];
 
+/// The file beside the modules that says where their source is, as their license asks of whoever ships them.
+pub(crate) const SOURCE_NOTE: &str = "SOURCE.txt";
+
+/// What `SOURCE_NOTE` says: the release, its license, and where its source is.
+pub(crate) fn source_note() -> String {
+    format!(
+        "These modules are PawnIO.Modules {VERSION}, unmodified, under the GNU Lesser General Public License 2.1 \
+         (LGPL-2.1; see COPYING).\r\nTheir source: https://github.com/namazso/PawnIO.Modules/tree/{VERSION}\r\n"
+    )
+}
+
 /// Git Bash puts GNU tar first on `PATH`, which cannot read a zip; Windows ships bsdtar here.
 const WINDOWS_TAR: &str = r"C:\Windows\System32\tar.exe";
 
@@ -71,6 +82,8 @@ pub(crate) fn run(root: &Path, out: &mut impl Write) -> Result<bool> {
             fs::copy(extracted.join(name), dir.join(name))
                 .with_context(|| format!("copy {name} to {}", dir.display()))?;
         }
+        fs::write(dir.join(SOURCE_NOTE), source_note())
+            .with_context(|| format!("write {SOURCE_NOTE} in {}", dir.display()))?;
         writeln!(
             out,
             "modules {VERSION}: {} files verified into {}",

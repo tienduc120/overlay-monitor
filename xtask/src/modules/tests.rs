@@ -1,4 +1,4 @@
-use super::{check_hash, parse_certutil_sha256};
+use super::{SOURCE_NOTE, check_hash, parse_certutil_sha256, source_note};
 
 #[test]
 fn the_hash_is_the_second_line_of_certutil_output_without_spaces() {
@@ -26,4 +26,17 @@ fn a_mismatch_names_the_file_and_both_hashes() {
 
     assert!(message.contains("AMDFamily17.bin"), "{message}");
     assert!(message.contains("aaaa") && message.contains("bbbb"), "{message}");
+}
+
+#[test]
+fn the_source_note_names_the_release_and_links_its_source() {
+    let note = source_note();
+
+    assert_eq!(SOURCE_NOTE, "SOURCE.txt");
+    assert!(note.contains("PawnIO.Modules 0.2.11"), "{note}");
+    assert!(note.contains("LGPL-2.1"), "{note}");
+    assert!(
+        note.contains("https://github.com/namazso/PawnIO.Modules/tree/0.2.11"),
+        "{note}"
+    );
 }

@@ -9,7 +9,7 @@ use std::process::Command;
 
 use anyhow::{Context as _, Result, bail};
 
-use crate::modules::FILES;
+use crate::modules::{FILES, SOURCE_NOTE, source_note};
 
 const MANIFEST: &str = "services/monitor/api/package/AppxManifest.xml";
 const ASSETS: &str = "services/monitor/api/package/Assets";
@@ -126,6 +126,8 @@ fn stage(root: &Path, exe: &Path, modules: &Path, version: &str, staging: &Path)
         fs::copy(modules.join(name), staged_modules.join(name))
             .with_context(|| format!("copying the module {name}"))?;
     }
+    fs::write(staged_modules.join(SOURCE_NOTE), source_note())
+        .with_context(|| format!("writing the modules' {SOURCE_NOTE}"))?;
     Ok(())
 }
 
