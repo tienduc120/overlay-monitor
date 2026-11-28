@@ -226,6 +226,8 @@ pub struct SystemSettings {
     pub start_with_windows: bool,
     /// Whether the notification area shows the app's icon; the overlay's menu and the shortcuts work either way.
     pub show_tray_icon: bool,
+    /// Whether a build that leaves it to the user runs as administrator, which FPS and the `PawnIO` temperatures need.
+    pub run_as_administrator: bool,
 }
 
 impl Default for SystemSettings {
@@ -233,6 +235,7 @@ impl Default for SystemSettings {
         Self {
             start_with_windows: false,
             show_tray_icon: true,
+            run_as_administrator: false,
         }
     }
 }

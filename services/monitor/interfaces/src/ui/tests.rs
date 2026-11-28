@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use monitor_application::testing::{FakeDriverStatus, FakeStartupTask, FakeSystemInfo, MemoryStore};
 use monitor_application::{
-    OverlayFrame, PawnIoStatus, ReadingReport, SamplerControl, Settings, ShortcutKeys, SystemFacts, SystemSettings,
-    overlay_style,
+    Elevation, OverlayFrame, PawnIoStatus, ReadingReport, SamplerControl, Settings, ShortcutKeys, StartedAs,
+    SystemFacts, SystemSettings, TaskPlan, overlay_style,
 };
 use platform_win32::dialog::{Dialog, DialogChange};
 use platform_win32::hotkey::{Hotkey, HotkeyError};
@@ -20,6 +20,15 @@ use crate::{OverlayView, hotkey_keys};
 use super::{
     Action, COPY_DIAGNOSTICS, ErrorLog, LOCK_HOTKEY, SETTINGS, SHOW_HIDE_HOTKEY, Ui, UiParts, UiState, frames_stalled,
     menu_items, readings_or_silence, restore_focus_after,
+};
+
+const SIGN_IN: TaskPlan = TaskPlan {
+    at_sign_in: true,
+    highest: false,
+};
+const ADMIN: TaskPlan = TaskPlan {
+    at_sign_in: false,
+    highest: true,
 };
 
 #[test]
@@ -252,6 +261,11 @@ fn rig_on(window: MessageWindow, settings: Settings, store: MemoryStore) -> Rig 
             store: Box::new(store.clone()),
             gpu_names: vec!["First GPU".to_owned(), "Second GPU".to_owned()],
             startup: Box::new(startup.clone()),
+            elevation: Elevation::Chosen,
+            started: StartedAs {
+                elevated: false,
+                by_task: false,
+            },
             driver: Box::new(FakeDriverStatus(PawnIoStatus::NotInstalled)),
             system: Box::new(FakeSystemInfo(facts())),
             clipboard: Box::new(move |_owner, text| {
@@ -834,11 +848,15 @@ fn turning_on_start_with_windows_creates_the_task_on_ok() {
     open_settings(&mut rig);
     dialog(&rig.ui).set_checked(303, true);
     user_did(&mut rig, 303, DialogChange::Clicked);
-    assert_eq!(rig.startup.calls(), Vec::<bool>::new(), "nothing happens before OK");
+    assert_eq!(
+        rig.startup.calls(),
+        Vec::<Option<TaskPlan>>::new(),
+        "nothing happens before OK"
+    );
 
     user_did(&mut rig, 1, DialogChange::Clicked);
 
-    assert_eq!(rig.startup.calls(), [true]);
+    assert_eq!(rig.startup.calls(), [Some(SIGN_IN)]);
     assert!(rig.ui.settings_window.is_none());
     assert_eq!(
         rig.store.saved().last().map(|saved| saved.system.start_with_windows),
@@ -853,7 +871,67 @@ fn leaving_start_with_windows_alone_does_not_touch_the_task() {
 
     user_did(&mut rig, 1, DialogChange::Clicked);
 
-    assert_eq!(rig.startup.calls(), Vec::<bool>::new());
+    assert_eq!(rig.startup.calls(), Vec::<Option<TaskPlan>>::new());
+}
+
+/// Ticks Run as administrator in the open settings window and presses OK.
+fn turn_on_administrator(rig: &mut Rig) -> Flow {
+    open_settings(rig);
+    dialog(&rig.ui).set_checked(307, true);
+    user_did(rig, 307, DialogChange::Clicked);
+    rig.ui.handle(
+        &rig.window,
+        UiEvent::Dialog {
+            control: 1,
+            change: DialogChange::Clicked,
+        },
+    )
+}
+
+#[test]
+fn turning_on_administrator_makes_the_task_and_hands_off_to_it_on_ok() {
+    let mut rig = rig(settings_with_rare_shortcuts(true), MemoryStore::empty());
+
+    let flow = turn_on_administrator(&mut rig);
+
+    assert_eq!(rig.startup.calls(), [Some(ADMIN)]);
+    assert_eq!(flow, Flow::Exit);
+    assert!(rig.ui.hands_off());
+    assert_eq!(
+        rig.store.saved().last().map(|saved| saved.system.run_as_administrator),
+        Some(true)
+    );
+}
+
+#[test]
+fn an_elevated_copy_keeps_running_when_administrator_is_turned_on() {
+    let mut rig = rig(settings_with_rare_shortcuts(true), MemoryStore::empty());
+    rig.ui.started = StartedAs {
+        elevated: true,
+        by_task: false,
+    };
+
+    let flow = turn_on_administrator(&mut rig);
+
+    assert_eq!(flow, Flow::Continue);
+    assert!(!rig.ui.hands_off());
+}
+
+#[test]
+fn a_refused_prompt_keeps_administrator_off_and_says_why() {
+    let mut rig = rig(settings_with_rare_shortcuts(true), MemoryStore::empty());
+    rig.ui.startup = Box::new(FakeStartupTask::failing());
+
+    let flow = turn_on_administrator(&mut rig);
+
+    assert_eq!(flow, Flow::Continue);
+    assert!(!rig.ui.hands_off());
+    assert!(!dialog(&rig.ui).is_checked(307));
+    assert!(
+        dialog(&rig.ui).text(400).starts_with("Run as administrator: "),
+        "{}",
+        dialog(&rig.ui).text(400)
+    );
 }
 
 #[test]
@@ -952,7 +1030,7 @@ fn a_failed_startup_task_keeps_the_window_open_with_the_reason() {
 
     user_did(&mut rig, 1, DialogChange::Clicked);
 
-    assert_eq!(failing.calls(), [true]);
+    assert_eq!(failing.calls(), [Some(SIGN_IN)]);
     assert!(rig.ui.settings_window.is_some(), "the window stays open");
     let shown = dialog(&rig.ui).text(400);
     assert!(

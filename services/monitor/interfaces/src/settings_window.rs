@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
-use monitor_application::{APP_NAME, Field, Line, PawnIoStatus, Settings, ShortcutKeys, StyleSettings};
+use monitor_application::{
+    APP_NAME, Elevation, Field, Line, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings,
+};
 use platform_win32::Win32Error;
 use platform_win32::dialog::{DECORATIVE_ID, Dialog, DialogChange, DialogItem, DialogTemplate, ItemKind};
 use platform_win32::memory::trim_working_set;
@@ -32,6 +34,7 @@ const START_WITH_WINDOWS: u16 = 303;
 const DRIVER_STATUS: u16 = 304;
 const INSTALL_DRIVER: u16 = 305;
 const SHOW_TRAY_ICON: u16 = 306;
+const RUN_AS_ADMINISTRATOR: u16 = 307;
 const INTERVAL: u16 = 221;
 const PROBLEM: u16 = 400;
 /// `PawnIO`'s own page, where its installer is.
@@ -152,6 +155,8 @@ pub(crate) struct SettingsWindow {
     gpu_names: Vec<String>,
     /// The family drop-down's entries, in its order.
     families: Vec<String>,
+    /// Whether this build leaves administrator to the user, which decides whether its box can be changed.
+    elevation: Elevation,
     /// Opens the colour picker at a colour; a field so a test can answer without the modal picker.
     pick_colour: fn(&Dialog, u32) -> Option<u32>,
 }
@@ -166,6 +171,7 @@ impl SettingsWindow {
         settings: &Settings,
         gpu_names: &[String],
         pawnio: &PawnIoStatus,
+        elevation: Elevation,
     ) -> Result<Self, Win32Error> {
         let opened = Self {
             dialog: Dialog::open(window, &settings_template())?,
@@ -176,6 +182,7 @@ impl SettingsWindow {
                 &settings.style.font_family,
             ),
             pick_colour: Dialog::choose_color,
+            elevation,
         };
         opened.fill(settings);
         opened.show_driver(pawnio);
@@ -225,9 +232,18 @@ impl SettingsWindow {
         self.dialog.set_hotkey(SHOW_HIDE_KEYS, hotkey_keys(settings.show_hide));
         self.dialog
             .set_hotkey(LOCK_UNLOCK_KEYS, hotkey_keys(settings.lock_unlock));
-        self.dialog
-            .set_checked(START_WITH_WINDOWS, settings.system.start_with_windows);
         self.dialog.set_checked(SHOW_TRAY_ICON, settings.system.show_tray_icon);
+        self.fill_startup(settings.system);
+    }
+
+    /// The start with Windows and administrator boxes; a build that always asks for administrator shows that box ticked
+    /// and fixed.
+    fn fill_startup(&self, system: SystemSettings) {
+        self.dialog.set_checked(START_WITH_WINDOWS, system.start_with_windows);
+        let chosen = self.elevation == Elevation::Chosen;
+        self.dialog
+            .set_checked(RUN_AS_ADMINISTRATOR, !chosen || system.run_as_administrator);
+        self.dialog.set_enabled(RUN_AS_ADMINISTRATOR, chosen);
     }
 
     fn show_driver(&self, status: &PawnIoStatus) {
@@ -309,6 +325,7 @@ impl SettingsWindow {
             ITALIC => return self.editor.set_italic(on),
             START_WITH_WINDOWS => return self.editor.set_start_with_windows(on),
             SHOW_TRAY_ICON => return self.editor.set_show_tray_icon(on),
+            RUN_AS_ADMINISTRATOR => return self.editor.set_run_as_administrator(on),
             _ => {}
         }
         if let Some(row) = LINE_ROWS.iter().find(|row| row.check == control) {
@@ -352,10 +369,12 @@ impl SettingsWindow {
         self.editor.set_shortcut(slot, keys);
     }
 
-    /// Puts the check box and the editor back to `on`, after the start with Windows could not be changed.
-    pub(crate) fn restore_start_with_windows(&mut self, on: bool) {
-        self.dialog.set_checked(START_WITH_WINDOWS, on);
-        self.editor.set_start_with_windows(on);
+    /// Puts the start with Windows and administrator boxes and the editor back to `system`, after the task could not
+    /// be changed.
+    pub(crate) fn restore_startup(&mut self, system: SystemSettings) {
+        self.fill_startup(system);
+        self.editor.set_start_with_windows(system.start_with_windows);
+        self.editor.set_run_as_administrator(system.run_as_administrator);
     }
 
     fn choose_gpu(&mut self) -> Change {
@@ -481,8 +500,8 @@ const STYLE_HEIGHT: i16 = 86;
 const READINGS_TOP: i16 = STYLE_TOP + STYLE_HEIGHT + 4;
 const READINGS_HEIGHT: i16 = 116;
 const GENERAL_TOP: i16 = READINGS_TOP + READINGS_HEIGHT + 4;
-/// Room for the shortcuts, start with Windows, and the sensor driver's state.
-const GENERAL_HEIGHT: i16 = 78;
+/// Room for the shortcuts, start with Windows and the tray icon, administrator, and the sensor driver's state.
+const GENERAL_HEIGHT: i16 = 94;
 const PROBLEM_TOP: i16 = GENERAL_TOP + GENERAL_HEIGHT + 6;
 const BUTTONS_TOP: i16 = PROBLEM_TOP + 16;
 const DIALOG_HEIGHT: i16 = BUTTONS_TOP + BUTTON_HEIGHT + MARGIN;
@@ -520,10 +539,11 @@ pub(crate) fn settings_template() -> DialogTemplate {
     }
 }
 
-/// The two shortcuts, start with Windows and the tray icon, and the sensor driver's state with its Install… button.
+/// The two shortcuts, start with Windows and the tray icon, administrator, and the sensor driver's state with its
+/// Install… button.
 fn general_items() -> Vec<DialogItem> {
     const FIELD_LEFT: i16 = INSIDE_LEFT + 52;
-    let [show_hide, lock_unlock, start, driver] = [12, 28, 44, 60].map(|offset: i16| GENERAL_TOP + offset);
+    let [show_hide, lock_unlock, start, admin, driver] = [12, 28, 44, 60, 76].map(|offset: i16| GENERAL_TOP + offset);
     vec![
         item(
             DECORATIVE_ID,
@@ -551,6 +571,12 @@ fn general_items() -> Vec<DialogItem> {
             ItemKind::CheckBox,
             "Show tray icon",
             (INSIDE_LEFT + 130, start, 100, 10),
+        ),
+        item(
+            RUN_AS_ADMINISTRATOR,
+            ItemKind::CheckBox,
+            "Run as administrator (FPS, CPU and memory temperatures)",
+            (INSIDE_LEFT, admin, 220, 10),
         ),
         item(
             DRIVER_STATUS,

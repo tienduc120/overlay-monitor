@@ -5,6 +5,7 @@ mod diagnostics;
 mod ports;
 mod sample;
 mod settings;
+mod startup;
 mod style;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
@@ -22,4 +23,5 @@ pub use settings::{
     Field, InvalidShortcut, Line, LineSettings, LoadSettingsError, OverlayPosition, SaveSettingsError, Settings,
     ShortcutKeys, StyleSettings, SystemSettings, blank_frame, line_fields, load_settings, overlay_style,
 };
+pub use startup::{Elevation, StartedAs, TaskPlan};
 pub use style::OverlayStyle;

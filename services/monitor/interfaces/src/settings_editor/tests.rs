@@ -222,6 +222,14 @@ fn hiding_the_tray_icon_is_an_edit_and_hiding_it_again_is_not() {
 }
 
 #[test]
+fn running_as_administrator_is_an_edit() {
+    let mut e = editor();
+
+    assert_eq!(e.set_run_as_administrator(true), Change::Preview);
+    assert!(e.edited().system.run_as_administrator);
+}
+
+#[test]
 fn choosing_a_family_previews_it_and_choosing_it_again_does_not() {
     let mut e = editor();
 

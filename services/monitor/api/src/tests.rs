@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use monitor_application::testing::{FakeGpuSensors, FakeSensor, FakeStartupTask};
-use monitor_application::{GpuPair, Line, ReadError, Sampler, Sensor, Sensors, Settings, SystemSettings};
+use monitor_application::{GpuPair, Line, ReadError, Sampler, Sensor, Sensors, Settings, TaskPlan};
 use monitor_infrastructure::{FrameCounter, PRESENT_PROVIDERS, UnavailableSensor};
 use platform_clock::{FixedClock, Timestamp};
 use platform_win32::Win32Error;
@@ -15,8 +15,18 @@ use platform_win32::etw::{start_session, stop_session};
 use monitor_application::StartupTask;
 
 use super::{
-    FrameTrace, SamplerControl, StartupTrim, StopTrace, UnavailableStartup, build_sensors, count_frames_until_stopped,
-    is_new_failure, modules_dir, refresh_startup_task, sample_until_stopped, startup_failure_text, wait_to_restart,
+    FrameTrace, Launch, SamplerControl, StartupTrim, StopTrace, UnavailableStartup, build_sensors,
+    count_frames_until_stopped, is_new_failure, launch, modules_dir, program_path, refresh_startup_task,
+    sample_until_stopped, startup_failure_text, wait_to_restart,
+};
+
+const SIGN_IN: TaskPlan = TaskPlan {
+    at_sign_in: true,
+    highest: false,
+};
+const ADMIN: TaskPlan = TaskPlan {
+    at_sign_in: false,
+    highest: true,
 };
 
 fn fixed_sensors() -> Sensors {
@@ -186,53 +196,91 @@ fn previews_in_a_row_do_not_put_off_the_next_sample() {
 }
 
 #[test]
-fn the_startup_task_is_registered_again_at_start_when_the_setting_is_on() {
+fn the_task_is_registered_again_at_start() {
     let task = FakeStartupTask::default();
-    let settings = Settings {
-        system: SystemSettings {
-            start_with_windows: true,
-            ..SystemSettings::default()
-        },
-        ..Settings::default()
-    };
 
-    refresh_startup_task(&settings, &task);
+    refresh_startup_task(Some(SIGN_IN), false, &task);
 
-    assert_eq!(task.calls(), [true]);
+    assert_eq!(task.calls(), [Some(SIGN_IN)]);
 }
 
 #[test]
-fn the_startup_task_is_left_alone_at_start_when_the_setting_is_off() {
+fn without_a_task_nothing_is_registered_at_start() {
     let task = FakeStartupTask::default();
 
-    refresh_startup_task(&Settings::default(), &task);
+    refresh_startup_task(None, true, &task);
 
-    assert_eq!(task.calls(), Vec::<bool>::new());
+    assert_eq!(task.calls(), Vec::<Option<TaskPlan>>::new());
+}
+
+#[test]
+fn only_an_elevated_copy_registers_the_administrator_task_again() {
+    let unelevated = FakeStartupTask::default();
+    let elevated = FakeStartupTask::default();
+
+    refresh_startup_task(Some(ADMIN), false, &unelevated);
+    refresh_startup_task(Some(ADMIN), true, &elevated);
+
+    assert_eq!(
+        unelevated.calls(),
+        Vec::<Option<TaskPlan>>::new(),
+        "it would prompt at every start"
+    );
+    assert_eq!(elevated.calls(), [Some(ADMIN)]);
 }
 
 #[test]
 fn a_refused_startup_task_does_not_stop_the_start() {
     let task = FakeStartupTask::failing();
-    let settings = Settings {
-        system: SystemSettings {
-            start_with_windows: true,
-            ..SystemSettings::default()
-        },
-        ..Settings::default()
-    };
 
-    refresh_startup_task(&settings, &task);
+    refresh_startup_task(Some(SIGN_IN), false, &task);
 
-    assert_eq!(task.calls(), [true]);
+    assert_eq!(task.calls(), [Some(SIGN_IN)]);
 }
 
 #[test]
 fn an_unavailable_startup_task_answers_why_to_every_change() {
     let task = UnavailableStartup("the user is unknown".to_owned());
 
-    let refused = [task.set(true), task.set(false)].map(|outcome| outcome.unwrap_err().0.to_string());
+    let refused = [task.set(None, Some(SIGN_IN)), task.set(Some(SIGN_IN), None)]
+        .map(|outcome| outcome.unwrap_err().0.to_string());
 
     assert_eq!(refused, ["the user is unknown", "the user is unknown"]);
+}
+
+fn args(words: &[&str]) -> Vec<String> {
+    words.iter().map(|&word| word.to_owned()).collect()
+}
+
+#[test]
+fn a_plain_start_runs_the_overlay_and_the_task_marks_the_copy_it_starts() {
+    assert_eq!(launch(&[]), Launch::Overlay { by_task: false });
+    assert_eq!(launch(&args(&["--from-task"])), Launch::Overlay { by_task: true });
+}
+
+#[test]
+fn the_copy_run_as_administrator_only_sets_the_task() {
+    assert_eq!(
+        launch(&args(&["--set-task", "admin", "--user", "S-1-5-21-1"])),
+        Launch::SetTask {
+            plan: Some(ADMIN),
+            user_sid: "S-1-5-21-1".to_owned()
+        }
+    );
+}
+
+#[test]
+fn a_task_it_cannot_read_is_refused() {
+    assert!(matches!(
+        launch(&args(&["--set-task", "everything", "--user", "S-1"])),
+        Launch::Unusable(_)
+    ));
+    assert!(matches!(launch(&args(&["--set-task", "admin"])), Launch::Unusable(_)));
+}
+
+#[test]
+fn a_copy_outside_a_package_is_started_by_its_own_path() {
+    assert_eq!(program_path().unwrap(), std::env::current_exe().unwrap());
 }
 
 #[test]

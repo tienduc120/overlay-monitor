@@ -93,6 +93,8 @@ struct SettingsFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     show_tray_icon: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    run_as_administrator: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     visible: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     locked: Option<bool>,
@@ -303,6 +305,9 @@ impl SettingsFile {
             system: SystemSettings {
                 start_with_windows: self.start_with_windows.unwrap_or(defaults.system.start_with_windows),
                 show_tray_icon: self.show_tray_icon.unwrap_or(defaults.system.show_tray_icon),
+                run_as_administrator: self
+                    .run_as_administrator
+                    .unwrap_or(defaults.system.run_as_administrator),
             },
             visible: self.visible.unwrap_or(defaults.visible),
             locked: self.locked.unwrap_or(defaults.locked),
@@ -330,6 +335,7 @@ impl SettingsFile {
             lock_unlock: Some(settings.lock_unlock.to_string()),
             start_with_windows: Some(settings.system.start_with_windows),
             show_tray_icon: Some(settings.system.show_tray_icon),
+            run_as_administrator: Some(settings.system.run_as_administrator),
             visible: Some(settings.visible),
             locked: Some(settings.locked),
             gpu: settings.gpu.clone(),

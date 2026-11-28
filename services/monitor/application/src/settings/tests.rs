@@ -58,6 +58,7 @@ fn the_defaults_are_the_specs() {
     assert_eq!(s.lock_unlock.to_string(), "Ctrl+Shift+L");
     assert!(!s.system.start_with_windows);
     assert!(s.system.show_tray_icon);
+    assert!(!s.system.run_as_administrator);
     assert!(s.visible);
     assert!(!s.locked);
     assert_eq!(s.position, None);

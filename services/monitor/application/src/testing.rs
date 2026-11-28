@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::{
     DriverStatus, Extras, GpuPair, GpuSensors, LoadSettingsError, PawnIoStatus, ReadError, SaveSettingsError, Sensor,
-    Settings, SettingsStore, StartupTask, StartupTaskError, SystemFacts, SystemInfo,
+    Settings, SettingsStore, StartupTask, StartupTaskError, SystemFacts, SystemInfo, TaskPlan,
 };
 
 /// Answers in order, then keeps repeating the last answer.
@@ -177,7 +177,7 @@ impl GpuSensors for FakeGpuSensors {
 #[derive(Debug, Default)]
 struct StartupRecord {
     failing: bool,
-    calls: Vec<bool>,
+    calls: Vec<Option<TaskPlan>>,
 }
 
 /// A startup task that only records what it was told. A clone shares the one record.
@@ -193,16 +193,16 @@ impl FakeStartupTask {
         })))
     }
 
-    /// Every value `set` was called with, in order.
-    pub fn calls(&self) -> Vec<bool> {
+    /// Every task `set` was asked to make, in order.
+    pub fn calls(&self) -> Vec<Option<TaskPlan>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).calls.clone()
     }
 }
 
 impl StartupTask for FakeStartupTask {
-    fn set(&self, on: bool) -> Result<(), StartupTaskError> {
+    fn set(&self, _from: Option<TaskPlan>, to: Option<TaskPlan>) -> Result<(), StartupTaskError> {
         let mut record = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        record.calls.push(on);
+        record.calls.push(to);
         if record.failing {
             return Err(StartupTaskError("access denied".into()));
         }

@@ -60,6 +60,7 @@ fn customised() -> Settings {
         system: SystemSettings {
             start_with_windows: true,
             show_tray_icon: false,
+            run_as_administrator: true,
         },
         visible: false,
         locked: true,
@@ -218,6 +219,7 @@ fn the_default_file_reads_as_documented() {
         "update_seconds = 1.0",
         "show_hide = \"Ctrl+Shift+O\"",
         "show_tray_icon = true",
+        "run_as_administrator = false",
         "text = \"#00FF00\"",
         "[lines.memory]",
         "label = \"DDR5\"",

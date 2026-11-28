@@ -4,8 +4,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use monitor_application::{
-    DriverStatus, OverlayFrame, OverlayStyle, ReadingReport, SamplerControl, Settings, SettingsStore, StartupTask,
-    SystemInfo, blank_frame, diagnostics_report, overlay_style,
+    DriverStatus, Elevation, OverlayFrame, OverlayStyle, ReadingReport, SamplerControl, Settings, SettingsStore,
+    StartedAs, StartupTask, SystemInfo, SystemSettings, blank_frame, diagnostics_report, overlay_style,
 };
 use platform_win32::Win32Error;
 use platform_win32::dialog::DialogChange;
@@ -175,6 +175,17 @@ fn tray_wanted(settings: &Settings, shortcuts: &Shortcuts) -> bool {
     forced
 }
 
+/// An error and each cause under it, joined as one line.
+fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut texts = vec![error.to_string()];
+    let mut cause = error.source();
+    while let Some(next) = cause {
+        texts.push(next.to_string());
+        cause = next.source();
+    }
+    texts.join(": ")
+}
+
 /// Remembers the last failure of one kind of operation, so a failure that repeats every frame is logged once.
 #[derive(Debug, Default)]
 struct ErrorLog {
@@ -206,8 +217,12 @@ pub struct UiParts {
     pub store: Box<dyn SettingsStore>,
     /// The GPU adapters the settings window offers, in the order Windows lists them.
     pub gpu_names: Vec<String>,
-    /// Creates or removes the start with Windows.
+    /// Creates, changes, or removes the task that starts the app at sign-in or as administrator.
     pub startup: Box<dyn StartupTask>,
+    /// Whether this build asks for administrator by itself or leaves it to the user.
+    pub elevation: Elevation,
+    /// How this copy was started, which decides whether turning administrator on hands off to the task.
+    pub started: StartedAs,
     /// Says whether `PawnIO` is installed, each time the settings window opens.
     pub driver: Box<dyn DriverStatus>,
     /// Says what this machine is, when the diagnostics are copied.
@@ -240,6 +255,10 @@ pub struct Ui {
     tray_wanted: bool,
     gpu_names: Vec<String>,
     startup: Box<dyn StartupTask>,
+    elevation: Elevation,
+    started: StartedAs,
+    /// Set when the app should close and start its task once the loop has ended.
+    hand_off: bool,
     driver: Box<dyn DriverStatus>,
     system: Box<dyn SystemInfo>,
     clipboard: Clipboard,
@@ -259,6 +278,8 @@ impl Ui {
             store,
             gpu_names,
             startup,
+            elevation,
+            started,
             driver,
             system,
             clipboard,
@@ -299,6 +320,9 @@ impl Ui {
             tray_wanted,
             gpu_names,
             startup,
+            elevation,
+            started,
+            hand_off: false,
             driver,
             system,
             clipboard,
@@ -329,7 +353,7 @@ impl Ui {
         }
         if let UiEvent::Dialog { control, change } = event {
             self.on_settings_event(window, control, change);
-            return Flow::Continue;
+            return if self.hand_off { Flow::Exit } else { Flow::Continue };
         }
         let actions = self.state.on_event(event);
         self.apply(window, actions)
@@ -431,7 +455,7 @@ impl Ui {
             return;
         }
         let driver = self.driver.pawnio();
-        match SettingsWindow::open(window, &self.settings, &self.gpu_names, &driver) {
+        match SettingsWindow::open(window, &self.settings, &self.gpu_names, &driver, self.elevation) {
             Ok(opened) => {
                 // The shortcut fields can only capture a combination nobody holds, this app included.
                 self.shortcuts.suspend();
@@ -487,30 +511,54 @@ impl Ui {
             self.refuse_shortcut(taken, &original);
             return;
         }
-        if edited.system.start_with_windows != original.system.start_with_windows
-            && let Err(error) = self.startup.set(edited.system.start_with_windows)
-        {
+        if let Err(problem) = self.change_startup_task(original.system, edited.system) {
             // The window stays open, so the shortcuts rest again.
             self.shortcuts.suspend();
             if let Some(open) = self.settings_window.as_mut() {
-                open.restore_start_with_windows(original.system.start_with_windows);
-                open.show_problem(&format!("Start with Windows: {}", error.0));
+                open.restore_startup(original.system);
+                open.show_problem(&problem);
             }
             return;
         }
+        // Administrator just turned on in a copy that is not elevated: the task now runs the app as administrator.
+        self.hand_off =
+            !original.system.run_as_administrator && self.elevation.hands_off_to_task(edited.system, self.started);
         self.close_settings_window();
         if !shortcuts_changed {
             self.restore_shortcuts(window);
         }
         self.settings.show_hide = edited.show_hide;
         self.settings.lock_unlock = edited.lock_unlock;
-        self.settings.system.start_with_windows = edited.system.start_with_windows;
-        if self.settings.system.show_tray_icon != edited.system.show_tray_icon {
-            self.settings.system.show_tray_icon = edited.system.show_tray_icon;
+        let tray_changed = self.settings.system.show_tray_icon != edited.system.show_tray_icon;
+        self.settings.system = edited.system;
+        if tray_changed {
             self.place_tray_icon();
         }
         self.follow(window, edited.clone());
         self.save_settings();
+    }
+
+    /// Changes the Task Scheduler task when the start-up choices call for a different one, or says why it could not,
+    /// in words for the settings window.
+    fn change_startup_task(&self, original: SystemSettings, edited: SystemSettings) -> Result<(), String> {
+        let from = self.elevation.task_plan(original);
+        let to = self.elevation.task_plan(edited);
+        if from == to {
+            return Ok(());
+        }
+        self.startup.set(from, to).map_err(|error| {
+            let choice = if original.run_as_administrator == edited.run_as_administrator {
+                "Start with Windows"
+            } else {
+                "Run as administrator"
+            };
+            format!("{choice}: {}", error_chain(error.0.as_ref()))
+        })
+    }
+
+    /// Whether the app should close and start its task, which runs it as administrator, once the loop has ended.
+    pub const fn hands_off(&self) -> bool {
+        self.hand_off
     }
 
     /// Adds or removes the tray icon as the settings and the shortcuts now say.

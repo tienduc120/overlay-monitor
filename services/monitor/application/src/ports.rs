@@ -63,16 +63,17 @@ pub struct Sensors {
 
 /// Whether the app starts when the user signs in to Windows.
 pub trait StartupTask {
-    /// Registers the start at sign-in when `on`, removes it otherwise. Removing what is not there succeeds.
+    /// Changes the task from `from` to `to`, where `None` is no task. Removing what is not there succeeds.
     ///
     /// # Errors
-    /// `StartupTaskError` when Windows refused or the task scheduler could not be run.
-    fn set(&self, on: bool) -> Result<(), StartupTaskError>;
+    /// `StartupTaskError` when Windows refused, the administrator prompt was refused, or the task scheduler could not
+    /// be run.
+    fn set(&self, from: Option<crate::TaskPlan>, to: Option<crate::TaskPlan>) -> Result<(), StartupTaskError>;
 }
 
 /// The start at sign-in could not be changed.
 #[derive(Debug, thiserror::Error)]
-#[error("the start with Windows could not be changed")]
+#[error("the start-up task could not be changed")]
 pub struct StartupTaskError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// Where the settings live between runs. `Ok(None)` means there is no file yet.

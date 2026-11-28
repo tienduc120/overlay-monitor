@@ -9,13 +9,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use monitor_application::{
-    APP_NAME, DriverStatus, GpuPair, GpuSensors, OverlayFrame, Sampler, SamplerControl, Sensor, Sensors, Settings,
-    SettingsStore, StartupTask, StartupTaskError, load_settings,
+    APP_NAME, DriverStatus, Elevation, GpuPair, GpuSensors, OverlayFrame, Sampler, SamplerControl, Sensor, Sensors,
+    Settings, SettingsStore, StartedAs, StartupTask, StartupTaskError, TaskPlan, load_settings,
 };
 use monitor_infrastructure::{
-    AdapterSensors, CpuLoad, Ddr5Temperature, FrameCounter, FrameRate, MemoryLoad, PRESENT_PROVIDERS, PawnIoProbe,
-    RollingFile, SchtasksStartup, TASK_NAME, TomlSettingsStore, UnavailableSensor, WindowsSystemInfo, cpu_temperature,
-    is_present, memory_kind, memory_text, memory_types, reopening, settings_path,
+    AdapterSensors, CpuLoad, Ddr5Temperature, FROM_TASK_ARG, FrameCounter, FrameRate, MemoryLoad, PRESENT_PROVIDERS,
+    PawnIoProbe, RollingFile, SET_TASK_ARG, SchtasksStartup, TomlSettingsStore, USER_ARG, UnavailableSensor,
+    WindowsSystemInfo, cpu_temperature, is_present, memory_kind, memory_text, memory_types, parse_task_arg, reopening,
+    settings_path,
 };
 use monitor_interfaces::{OverlayView, Ui, UiParts};
 use platform_clock::{Clock, SystemClock};
@@ -24,6 +25,7 @@ use platform_win32::account::current_user_sid;
 use platform_win32::clipboard::set_text;
 use platform_win32::cpu::cpu_identity;
 use platform_win32::dpi::{enable_per_monitor_awareness, small_icon_size};
+use platform_win32::elevation::is_elevated;
 use platform_win32::etw::{SessionStopper, TraceConsumer, TraceSession, start_session, stop_session};
 use platform_win32::firmware::smbios_table;
 use platform_win32::gpu::{GpuAdapter, gpu_adapters};
@@ -32,6 +34,7 @@ use platform_win32::instance::SingleInstance;
 use platform_win32::known_folder::{local_app_data, roaming_app_data};
 use platform_win32::memory::trim_working_set;
 use platform_win32::overlay::OverlayWindow;
+use platform_win32::package::{execution_alias, is_packaged};
 use platform_win32::shell::show_error;
 use platform_win32::tray::TrayIcon;
 use platform_win32::ui::{MessageWindow, run_message_loop};
@@ -52,6 +55,15 @@ const OWNER_ICON: &[u8] = include_bytes!("../assets/icon.ico");
 const LOG_LIMIT_BYTES: u64 = 1024 * 1024;
 const LOG_KEEP: usize = 3;
 const FPS_NEEDS_ADMIN: &str = "frame counting needs admin or the Performance Log Users group";
+/// Whether this build asks for administrator by itself (the zip) or leaves it to the user (the Store package), ADR-0023.
+#[cfg(feature = "elevated")]
+const ELEVATION: Elevation = Elevation::Always;
+#[cfg(not(feature = "elevated"))]
+const ELEVATION: Elevation = Elevation::Chosen;
+/// The task the zip registered before the app was renamed.
+const OLD_TASK_NAME: &str = "Overlay Monitor";
+/// The name the Store package gives the program on the command line, as its manifest declares it.
+const EXECUTION_ALIAS: &str = "overlay-monitor.exe";
 
 /// Why the overlay could not open.
 #[derive(Debug, thiserror::Error)]
@@ -105,14 +117,63 @@ fn unavailable(reason: &str) -> Box<dyn Sensor> {
     Box::new(UnavailableSensor(reason.to_owned()))
 }
 
-/// Runs the overlay until the user exits it or Windows asks it to close.
+/// What the command line asks of this copy.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Launch {
+    /// Run the overlay; `by_task` when the task started this copy.
+    Overlay { by_task: bool },
+    /// Only make the task `plan` for `user_sid`, as the copy started as administrator, and exit.
+    SetTask { plan: Option<TaskPlan>, user_sid: String },
+    /// Words this program does not understand after `--set-task`.
+    Unusable(String),
+}
+
+/// Reads the arguments after the program's name.
+pub fn launch(args: &[String]) -> Launch {
+    match args {
+        [flag, task, user, sid] if flag == SET_TASK_ARG && user == USER_ARG => parse_task_arg(task).map_or_else(
+            || Launch::Unusable(format!("{task} is not a task")),
+            |plan| Launch::SetTask {
+                plan,
+                user_sid: sid.clone(),
+            },
+        ),
+        [flag, ..] if flag == SET_TASK_ARG => Launch::Unusable(format!("{SET_TASK_ARG} needs a task and {USER_ARG}")),
+        _ => Launch::Overlay {
+            by_task: args.iter().any(|arg| arg == FROM_TASK_ARG),
+        },
+    }
+}
+
+/// Runs the overlay until the user exits it or Windows asks it to close, or, in the copy started as administrator to
+/// change the task, only that.
 pub fn run() -> ExitCode {
     let log_dir = install_subscriber();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let by_task = match launch(&args) {
+        Launch::Overlay { by_task } => by_task,
+        Launch::SetTask { plan, user_sid } => return set_task_as_administrator(plan, user_sid),
+        Launch::Unusable(reason) => {
+            tracing::error!(reason, "the command line is not understood");
+            return ExitCode::FAILURE;
+        }
+    };
     if let Err(error) = enable_per_monitor_awareness() {
         // Something set it first; the overlay still runs, only sized for whatever awareness that was.
         tracing::warn!(?error, "per-monitor DPI awareness was already set");
     }
-    let _instance = match SingleInstance::acquire(INSTANCE_NAME) {
+    let store: Box<dyn SettingsStore> = Box::new(TomlSettingsStore::new(settings_file()));
+    let memory = detect_memory();
+    let settings = load_settings(store.as_ref(), memory_kind(&memory));
+    let started = StartedAs {
+        elevated: is_elevated_process(),
+        by_task,
+    };
+    // Before the single-instance name is taken, so the copy the task starts can take it.
+    if ELEVATION.hands_off_to_task(settings.system, started) && start_own_task(started) {
+        return ExitCode::SUCCESS;
+    }
+    let instance = match SingleInstance::acquire(INSTANCE_NAME) {
         Ok(Some(instance)) => instance,
         Ok(None) => {
             tracing::info!("another copy is running");
@@ -122,19 +183,18 @@ pub fn run() -> ExitCode {
             return fail_to_start(&error, "claim the single-instance name", log_dir.as_deref());
         }
     };
-    let store: Box<dyn SettingsStore> = Box::new(TomlSettingsStore::new(settings_file()));
-    let memory = detect_memory();
-    let settings = load_settings(store.as_ref(), memory_kind(&memory));
-    if settings.system.start_with_windows
-        && let Ok(task) =
-            own_startup_task().inspect_err(|reason| tracing::warn!(reason, "the startup task is not refreshed"))
+    let plan = ELEVATION.task_plan(settings.system);
+    if plan.is_some()
+        && let Ok(task) = own_startup_task(started.elevated)
+            .inspect_err(|reason| tracing::warn!(reason, "the startup task is not refreshed"))
     {
-        refresh_startup_task(&settings, &task);
+        refresh_startup_task(plan, started.elevated, &task);
     }
     let adapters = listed_adapters();
     let machine = Machine {
         gpu_names: adapters.iter().map(|adapter| adapter.name.clone()).collect(),
         system: WindowsSystemInfo::new(adapters.clone(), cpu_identity(), memory),
+        started,
     };
     let mut gpus = AdapterSensors::new(adapters);
     let gpu = gpus.open(settings.gpu.as_deref());
@@ -146,8 +206,65 @@ pub fn run() -> ExitCode {
     }
     let sampler = Sampler::new(sensors, Box::new(gpus), SystemClock, &settings);
     match show_overlay(sampler, settings, store, machine, trace, &counter) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(hand_off) => {
+            if hand_off {
+                drop(instance);
+                start_own_task(started);
+            }
+            ExitCode::SUCCESS
+        }
         Err(error) => fail_to_start(&error, "open the overlay", log_dir.as_deref()),
+    }
+}
+
+/// Whether this process runs as administrator; one whose token cannot be read counts as not.
+fn is_elevated_process() -> bool {
+    is_elevated()
+        .inspect_err(|error| tracing::warn!(?error, "whether the app runs as administrator is unknown"))
+        .unwrap_or(false)
+}
+
+/// Starts the task, which runs the app as administrator, so that this copy can exit. Says whether it started.
+fn start_own_task(started: StartedAs) -> bool {
+    let task = match own_startup_task(started.elevated) {
+        Ok(task) => task,
+        Err(reason) => {
+            tracing::warn!(
+                reason,
+                "the task cannot be named, so the app runs without administrator"
+            );
+            return false;
+        }
+    };
+    match task.start() {
+        Ok(()) => {
+            tracing::info!("the task starts the app as administrator");
+            true
+        }
+        Err(error) => {
+            tracing::warn!(?error, "the task did not start, so the app runs without administrator");
+            false
+        }
+    }
+}
+
+/// The copy started as administrator: makes the task `plan` for `user_sid`, and answers with how it went.
+fn set_task_as_administrator(plan: Option<TaskPlan>, user_sid: String) -> ExitCode {
+    let task = match (program_path(), task_work_dir()) {
+        (Ok(program), Ok(work_dir)) => {
+            SchtasksStartup::new(APP_NAME, program, user_sid, work_dir, true).replacing(OLD_TASK_NAME)
+        }
+        (Err(reason), _) | (_, Err(reason)) => {
+            tracing::error!(reason, "the task cannot be set");
+            return ExitCode::FAILURE;
+        }
+    };
+    match task.apply(plan) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(?error, "the task could not be set");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -211,38 +328,61 @@ fn fail_to_start(error: &(dyn Error + 'static), what: &str, log_dir: Option<&Pat
     ExitCode::FAILURE
 }
 
-/// Registers the start at sign-in again when the setting is on, so the task follows an exe that moved. A refusal is
-/// logged; the app runs either way.
-pub fn refresh_startup_task(settings: &Settings, task: &dyn StartupTask) {
-    if settings.system.start_with_windows
-        && let Err(error) = task.set(true)
-    {
-        tracing::warn!(?error, "register the start with Windows again");
+/// Registers the task `plan` again at start, so it follows an exe that moved. A task with the highest rights is left
+/// alone unless this copy is `elevated`, since changing it would prompt at every start. A refusal is logged; the app
+/// runs either way.
+pub fn refresh_startup_task(plan: Option<TaskPlan>, elevated: bool, task: &dyn StartupTask) {
+    let Some(plan) = plan else {
+        return;
+    };
+    if plan.highest && !elevated {
+        return;
+    }
+    if let Err(error) = task.set(Some(plan), Some(plan)) {
+        tracing::warn!(?error, "register the start-up task again");
     }
 }
 
-/// The task for this exe and this user, or why either cannot be named.
-fn own_startup_task() -> Result<SchtasksStartup, String> {
-    let exe = std::env::current_exe().map_err(|error| format!("the exe is unknown: {error}"))?;
-    let sid = current_user_sid().map_err(|error| format!("the user is unknown: {error}"))?;
-    let work_dir = settings_file()
+/// What starts this program: from its package the execution alias, which survives updates and starts it inside the
+/// package, since the folder a package is installed in changes with every update; otherwise its own path.
+///
+/// # Errors
+/// The exe's path or the local app data folder is unknown.
+pub fn program_path() -> Result<PathBuf, String> {
+    if is_packaged() {
+        let local = local_app_data().map_err(|error| format!("the local app data folder is unknown: {error}"))?;
+        return Ok(execution_alias(&local, EXECUTION_ALIAS));
+    }
+    std::env::current_exe().map_err(|error| format!("the exe is unknown: {error}"))
+}
+
+/// Where the task's definition is written for the moment `schtasks.exe` reads it: the settings folder.
+fn task_work_dir() -> Result<PathBuf, String> {
+    settings_file()
         .parent()
         .map(Path::to_path_buf)
-        .ok_or_else(|| String::from("the settings folder is unknown"))?;
-    Ok(SchtasksStartup::new(TASK_NAME, exe, sid, work_dir))
+        .ok_or_else(|| String::from("the settings folder is unknown"))
+}
+
+/// The task for this program and this user, or why either cannot be named.
+fn own_startup_task(elevated: bool) -> Result<SchtasksStartup, String> {
+    let program = program_path()?;
+    let sid = current_user_sid().map_err(|error| format!("the user is unknown: {error}"))?;
+    let work_dir = task_work_dir()?;
+    Ok(SchtasksStartup::new(APP_NAME, program, sid, work_dir, elevated).replacing(OLD_TASK_NAME))
 }
 
 /// The startup task when this exe or user cannot be named: every change answers why, so the settings window shows it.
 pub struct UnavailableStartup(pub String);
 
 impl StartupTask for UnavailableStartup {
-    fn set(&self, _on: bool) -> Result<(), StartupTaskError> {
+    fn set(&self, _from: Option<TaskPlan>, _to: Option<TaskPlan>) -> Result<(), StartupTaskError> {
         Err(StartupTaskError(self.0.clone().into()))
     }
 }
 
-fn startup_task() -> Box<dyn StartupTask> {
-    match own_startup_task() {
+fn startup_task(elevated: bool) -> Box<dyn StartupTask> {
+    match own_startup_task(elevated) {
         Ok(task) => Box::new(task),
         Err(reason) => {
             tracing::warn!(reason, "start with Windows cannot be changed");
@@ -295,14 +435,16 @@ fn settings_file() -> PathBuf {
     }
 }
 
-/// What the UI is told of this machine: the adapters the settings offer, and the source of the diagnostics.
+/// What the UI is told of this machine and this copy: the adapters the settings offer, the source of the diagnostics,
+/// and how the copy was started.
 struct Machine {
     gpu_names: Vec<String>,
     system: WindowsSystemInfo,
+    started: StartedAs,
 }
 
 /// Opens the overlay and the tray icon, runs the sampler and the frame counter beside the UI loop until it ends, then
-/// stops them in order.
+/// stops them in order. Says whether the app should then start its task, which runs it as administrator.
 fn show_overlay(
     mut sampler: Sampler<SystemClock>,
     settings: Settings,
@@ -310,7 +452,7 @@ fn show_overlay(
     machine: Machine,
     trace: Option<(TraceSession, TraceConsumer)>,
     counter: &FrameCounter,
-) -> Result<(), OpenError> {
+) -> Result<bool, OpenError> {
     let window = MessageWindow::create().map_err(OpenError::MessageWindow)?;
     let overlay = OverlayWindow::create(window.sink()).map_err(OpenError::OverlayWindow)?;
     let icon = tray_icon_image().map_err(OpenError::TrayIcon)?;
@@ -333,7 +475,9 @@ fn show_overlay(
             settings,
             store,
             gpu_names: machine.gpu_names,
-            startup: startup_task(),
+            startup: startup_task(machine.started.elevated),
+            elevation: ELEVATION,
+            started: machine.started,
             driver: Box::new(PawnIoProbe),
             system: Box::new(machine.system),
             clipboard: Box::new(set_text),
@@ -342,7 +486,7 @@ fn show_overlay(
     let waker = window.waker();
     let running = FrameTrace::new();
     let (stop_sender, stop) = mpsc::channel::<()>();
-    std::thread::scope(|scope| {
+    let hand_off = std::thread::scope(|scope| {
         scope.spawn(move || sample_until_stopped(&mut sampler, &frames, || waker.wake(), &controls));
         if let Some(first) = trace {
             let running = &running;
@@ -360,15 +504,17 @@ fn show_overlay(
         // The scope joins both threads next: the UI holds the control sender, so dropping it lets the sampler end.
         // Stopping the running trace through its stopper ends the frame thread's consumer even when the system refuses
         // the stop, and keeps a session started meanwhile from running; the dropped sender ends a wait to restart.
+        let hand_off = ui.hands_off();
         drop(ui);
         if let Err(error) = running.stop() {
             tracing::warn!(?error, "the frame trace would not stop, so its reader was abandoned");
         }
         drop(stop_sender);
+        hand_off
     });
     // The tray icon, which `ui` held, went before the window the shell knows it by; the image it shows drops last.
     drop(window);
-    Ok(())
+    Ok(hand_off)
 }
 
 /// The one trim of the working set that follows start-up: due once, at the first look at or after its deadline.

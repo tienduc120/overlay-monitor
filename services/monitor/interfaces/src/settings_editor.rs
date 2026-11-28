@@ -317,6 +317,10 @@ impl SettingsEditor {
     pub(crate) fn set_show_tray_icon(&mut self, on: bool) -> Change {
         store(&mut self.edited.system.show_tray_icon, on)
     }
+
+    pub(crate) fn set_run_as_administrator(&mut self, on: bool) -> Change {
+        store(&mut self.edited.system.run_as_administrator, on)
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use monitor_application::{
-    Field, Line, LineSettings, OverlayPosition, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings,
+    Elevation, Field, Line, LineSettings, OverlayPosition, PawnIoStatus, Settings, ShortcutKeys, StyleSettings,
+    SystemSettings,
 };
 use platform_win32::dialog::{DECORATIVE_ID, DialogChange, ItemKind};
 use platform_win32::text::installed_font_families;
@@ -24,7 +25,14 @@ fn family_names() -> Vec<String> {
 }
 
 fn open(window: &MessageWindow) -> SettingsWindow {
-    SettingsWindow::open(window, &Settings::default(), &gpu_names(), &PawnIoStatus::NotInstalled).unwrap()
+    SettingsWindow::open(
+        window,
+        &Settings::default(),
+        &gpu_names(),
+        &PawnIoStatus::NotInstalled,
+        Elevation::Chosen,
+    )
+    .unwrap()
 }
 
 fn line_of(settings: &Settings, line: Line) -> &LineSettings {
@@ -49,7 +57,7 @@ fn every_control_id_appears_once() {
     let mut expected: Vec<u16> = vec![1, 2, 220, 221, 400];
     expected.extend([101, 102, 103, 105, 106, 108, 109, 111, 112, 113]);
     expected.extend(201..=204);
-    expected.extend(301..=306);
+    expected.extend(301..=307);
     expected.extend(211..=214);
     expected.extend([231, 232, 233, 241, 242, 251, 252, 253, 254, 255, 261, 262, 263, 264]);
     expected.sort_unstable();
@@ -158,8 +166,22 @@ fn a_saved_gpu_shows_as_its_choice_and_an_unknown_one_as_automatic() {
         ..Settings::default()
     };
 
-    let known = SettingsWindow::open(&window, &second, &gpu_names(), &PawnIoStatus::NotInstalled).unwrap();
-    let gone = SettingsWindow::open(&window, &unknown, &gpu_names(), &PawnIoStatus::NotInstalled).unwrap();
+    let known = SettingsWindow::open(
+        &window,
+        &second,
+        &gpu_names(),
+        &PawnIoStatus::NotInstalled,
+        Elevation::Chosen,
+    )
+    .unwrap();
+    let gone = SettingsWindow::open(
+        &window,
+        &unknown,
+        &gpu_names(),
+        &PawnIoStatus::NotInstalled,
+        Elevation::Chosen,
+    )
+    .unwrap();
 
     assert_eq!(known.dialog.choice(220), Some(2));
     assert_eq!(gone.dialog.choice(220), Some(0));
@@ -362,8 +384,14 @@ fn the_general_controls_are_in_the_template_once() {
 fn opening_shows_the_drivers_status() {
     let window = MessageWindow::create().unwrap();
 
-    let opened =
-        SettingsWindow::open(&window, &Settings::default(), &gpu_names(), &PawnIoStatus::NotInstalled).unwrap();
+    let opened = SettingsWindow::open(
+        &window,
+        &Settings::default(),
+        &gpu_names(),
+        &PawnIoStatus::NotInstalled,
+        Elevation::Chosen,
+    )
+    .unwrap();
 
     assert_eq!(opened.dialog.text(304), "Sensor driver (PawnIO): not installed");
     assert!(opened.dialog.is_enabled(305));
@@ -376,7 +404,14 @@ fn opening_with_an_installed_driver_leaves_install_off() {
         version: "2.1.0".to_owned(),
     };
 
-    let opened = SettingsWindow::open(&window, &Settings::default(), &gpu_names(), &installed).unwrap();
+    let opened = SettingsWindow::open(
+        &window,
+        &Settings::default(),
+        &gpu_names(),
+        &installed,
+        Elevation::Chosen,
+    )
+    .unwrap();
 
     assert_eq!(
         opened.dialog.text(304),
@@ -423,7 +458,14 @@ fn opening_fills_the_shortcut_fields_and_the_start_box() {
         ..Settings::default()
     };
 
-    let opened = SettingsWindow::open(&window, &settings, &gpu_names(), &PawnIoStatus::NotInstalled).unwrap();
+    let opened = SettingsWindow::open(
+        &window,
+        &settings,
+        &gpu_names(),
+        &PawnIoStatus::NotInstalled,
+        Elevation::Chosen,
+    )
+    .unwrap();
 
     assert_eq!(opened.dialog.hotkey(301), hotkey_keys(settings.show_hide));
     assert_eq!(opened.dialog.hotkey(302), hotkey_keys(settings.lock_unlock));
@@ -492,6 +534,58 @@ fn the_tray_box_opens_ticked_and_unticking_it_reaches_the_finished_settings() {
 }
 
 #[test]
+fn the_admin_box_opens_as_saved_and_ticking_it_reaches_the_finished_settings() {
+    let window = MessageWindow::create().unwrap();
+    let mut opened = open(&window);
+    let ticked = opened.dialog.is_checked(307);
+
+    opened.dialog.set_checked(307, true);
+    opened.on_event(307, DialogChange::Clicked);
+    let outcome = opened.on_event(1, DialogChange::Clicked);
+
+    let WindowOutcome::Finished(settings) = outcome else {
+        panic!("expected the end of the edit, got {outcome:?}");
+    };
+    assert!(!ticked);
+    assert!(settings.system.run_as_administrator);
+}
+
+#[test]
+fn a_build_that_always_asks_shows_the_admin_box_ticked_and_fixed() {
+    let window = MessageWindow::create().unwrap();
+
+    let opened = SettingsWindow::open(
+        &window,
+        &Settings::default(),
+        &gpu_names(),
+        &PawnIoStatus::NotInstalled,
+        Elevation::Always,
+    )
+    .unwrap();
+
+    assert!(opened.dialog.is_checked(307));
+    assert!(!opened.dialog.is_enabled(307));
+}
+
+#[test]
+fn the_admin_box_is_in_the_general_group_above_the_driver() {
+    let template = settings_template();
+
+    let admin = control(&template, 307);
+    let driver = control(&template, 304);
+
+    assert_eq!(admin.len(), 1);
+    assert_eq!(
+        (admin[0].kind, admin[0].text.as_str()),
+        (
+            ItemKind::CheckBox,
+            "Run as administrator (FPS, CPU and memory temperatures)"
+        )
+    );
+    assert!(admin[0].y < driver[0].y);
+}
+
+#[test]
 fn the_tray_box_is_in_the_general_group_beside_start_with_windows() {
     let template = settings_template();
 
@@ -518,7 +612,14 @@ fn an_uninstalled_saved_family_stays_selected_and_visible() {
         ..Settings::default()
     };
 
-    let opened = SettingsWindow::open(&window, &settings, &gpu_names(), &PawnIoStatus::NotInstalled).unwrap();
+    let opened = SettingsWindow::open(
+        &window,
+        &settings,
+        &gpu_names(),
+        &PawnIoStatus::NotInstalled,
+        Elevation::Chosen,
+    )
+    .unwrap();
 
     let list = font_family_list(&installed_font_families().unwrap(), "A Font Nobody Installed");
     let at = opened.dialog.choice(101).unwrap();

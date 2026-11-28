@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use monitor_application::{OverlayFrame, OverlayStyle, PawnIoStatus, Settings, overlay_style};
+use monitor_application::{Elevation, OverlayFrame, OverlayStyle, PawnIoStatus, Settings, overlay_style};
 use platform_win32::dpi::enable_per_monitor_awareness;
 use platform_win32::memory::{is_module_loaded, process_memory};
 use platform_win32::overlay::OverlayWindow;
@@ -171,7 +171,14 @@ fn reports_memory_after_a_frame_and_after_settings_closes() {
     pump_messages_for(Duration::from_secs(1));
     report("after a frame");
 
-    let settings = SettingsWindow::open(&message, &Settings::default(), &[], &PawnIoStatus::NotInstalled).unwrap();
+    let settings = SettingsWindow::open(
+        &message,
+        &Settings::default(),
+        &[],
+        &PawnIoStatus::NotInstalled,
+        Elevation::Chosen,
+    )
+    .unwrap();
     pump_messages_for(Duration::from_secs(1));
     report("settings open");
     close_settings_window(settings).unwrap();
