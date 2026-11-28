@@ -14,7 +14,7 @@ const ZIP_NAME: &str = "release_0_2_11.zip";
 const ZIP_SHA256: &str = "43608cb89bc84247fef1368a139013f7d043e17db6d6c8dfc9b46bf0905a81f4";
 
 /// Moving a pin is a decision: change the version, the zip hash, and these together.
-const FILES: [(&str, &str); 5] = [
+pub(crate) const FILES: [(&str, &str); 5] = [
     (
         "AMDFamily17.bin",
         "dae74615761b78bdf064dfb3e136252ddcc6fc727d88f14738d0e5800d427a91",

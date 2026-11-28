@@ -4,6 +4,7 @@ mod doctor;
 mod gates;
 mod hook;
 mod modules;
+mod msix;
 
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -46,6 +47,15 @@ enum Cmd {
     Doctor,
     /// Download the pinned `PawnIO` modules, check their hashes, and copy them next to the debug and release builds.
     Modules,
+    /// Pack the release build and its modules into the Microsoft Store package, or register it to try it here.
+    Msix {
+        /// The executable to pack; the release build when left out. Its `modules` folder goes with it.
+        #[arg(long)]
+        exe: Option<PathBuf>,
+        /// Register the staged package with Windows (Developer Mode) instead of packing it.
+        #[arg(long)]
+        register: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -64,6 +74,7 @@ fn main() -> ExitCode {
         Cmd::Hook { event } => return hook::run(&root, &event),
         Cmd::Doctor => doctor::run(&root, &mut out),
         Cmd::Modules => modules::run(&root, &mut out),
+        Cmd::Msix { exe, register } => msix::run(&root, exe.as_deref(), register, &mut out),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,

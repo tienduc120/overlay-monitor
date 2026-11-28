@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Microsoft Store package (ADR-0023). `cargo xtask msix` writes the workspace version over 0.0.0.0. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap17="http://schemas.microsoft.com/appx/manifest/uap/windows10/17"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap17 desktop rescap">
+  <!-- The identity Partner Center reserved for FPS & Temp Overlay; the Store refuses a package with any other. -->
+  <Identity Name="TienDuc.FPSTempOverlay" Publisher="CN=D1D517AB-753E-4C06-8D6D-0FC657D783F9" Version="0.0.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>FPS &amp; Temp Overlay</DisplayName>
+    <PublisherDisplayName>Tien Duc</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <!-- An update waits until the app next starts, rather than closing the overlay mid-game. -->
+    <uap17:UpdateWhileInUse>defer</uap17:UpdateWhileInUse>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="FPSTempOverlay" Executable="overlay-monitor.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="FPS &amp; Temp Overlay" Description="FPS, CPU, GPU, and memory load and temperature over the desktop and borderless games" BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- The path that survives updates, for the Task Scheduler task and the copy started as administrator. -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="overlay-monitor.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="overlay-monitor.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <!-- The "Run as administrator" setting, off by default, which FPS and the PawnIO temperatures need. -->
+    <rescap:Capability Name="allowElevation" />
+  </Capabilities>
+</Package>
