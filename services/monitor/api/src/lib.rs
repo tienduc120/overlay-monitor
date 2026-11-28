@@ -126,7 +126,7 @@ pub fn run() -> ExitCode {
     let store: Box<dyn SettingsStore> = Box::new(TomlSettingsStore::new(settings_file()));
     let memory = detect_memory();
     let settings = load_settings(store.as_ref(), memory_kind(&memory));
-    if settings.start_with_windows
+    if settings.system.start_with_windows
         && let Ok(task) =
             own_startup_task().inspect_err(|reason| tracing::warn!(reason, "the startup task is not refreshed"))
     {
@@ -215,7 +215,7 @@ fn fail_to_start(error: &(dyn Error + 'static), what: &str, log_dir: Option<&Pat
 /// Registers the start at sign-in again when the setting is on, so the task follows an exe that moved. A refusal is
 /// logged; the app runs either way.
 pub fn refresh_startup_task(settings: &Settings, task: &dyn StartupTask) {
-    if settings.start_with_windows
+    if settings.system.start_with_windows
         && let Err(error) = task.set(true)
     {
         tracing::warn!(?error, "register the start with Windows again");

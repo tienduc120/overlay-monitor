@@ -213,6 +213,15 @@ fn the_original_is_what_the_editor_started_with() {
 }
 
 #[test]
+fn hiding_the_tray_icon_is_an_edit_and_hiding_it_again_is_not() {
+    let mut e = editor();
+
+    assert_eq!(e.set_show_tray_icon(false), Change::Preview);
+    assert!(!e.edited().system.show_tray_icon);
+    assert_eq!(e.set_show_tray_icon(false), Change::Unchanged);
+}
+
+#[test]
 fn choosing_a_family_previews_it_and_choosing_it_again_does_not() {
     let mut e = editor();
 

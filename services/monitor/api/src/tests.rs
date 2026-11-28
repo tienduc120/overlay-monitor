@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use monitor_application::testing::{FakeGpuSensors, FakeSensor, FakeStartupTask};
-use monitor_application::{GpuPair, Line, ReadError, Sampler, Sensor, Sensors, Settings};
+use monitor_application::{GpuPair, Line, ReadError, Sampler, Sensor, Sensors, Settings, SystemSettings};
 use monitor_infrastructure::{FrameCounter, PRESENT_PROVIDERS, UnavailableSensor};
 use platform_clock::{FixedClock, Timestamp};
 use platform_win32::Win32Error;
@@ -189,7 +189,10 @@ fn previews_in_a_row_do_not_put_off_the_next_sample() {
 fn the_startup_task_is_registered_again_at_start_when_the_setting_is_on() {
     let task = FakeStartupTask::default();
     let settings = Settings {
-        start_with_windows: true,
+        system: SystemSettings {
+            start_with_windows: true,
+            ..SystemSettings::default()
+        },
         ..Settings::default()
     };
 
@@ -211,7 +214,10 @@ fn the_startup_task_is_left_alone_at_start_when_the_setting_is_off() {
 fn a_refused_startup_task_does_not_stop_the_start() {
     let task = FakeStartupTask::failing();
     let settings = Settings {
-        start_with_windows: true,
+        system: SystemSettings {
+            start_with_windows: true,
+            ..SystemSettings::default()
+        },
         ..Settings::default()
     };
 

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use monitor_application::{
     Field, Line, LineSettings, LoadSettingsError, OverlayPosition, Settings, SettingsStore, ShortcutKeys,
-    StyleSettings, load_settings,
+    StyleSettings, SystemSettings, load_settings,
 };
 use monitor_domain::MemoryKind;
 
@@ -57,7 +57,10 @@ fn customised() -> Settings {
         gpu: Some(String::from("AMD Radeon RX 7800 XT")),
         show_hide: ShortcutKeys::parse("Ctrl+Alt+F9").expect("a usable shortcut"),
         lock_unlock: ShortcutKeys::parse("Alt+Shift+L").expect("a usable shortcut"),
-        start_with_windows: true,
+        system: SystemSettings {
+            start_with_windows: true,
+            show_tray_icon: false,
+        },
         visible: false,
         locked: true,
         style: StyleSettings {
@@ -214,6 +217,7 @@ fn the_default_file_reads_as_documented() {
     for expected in [
         "update_seconds = 1.0",
         "show_hide = \"Ctrl+Shift+O\"",
+        "show_tray_icon = true",
         "text = \"#00FF00\"",
         "[lines.memory]",
         "label = \"DDR5\"",

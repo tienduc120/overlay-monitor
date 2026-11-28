@@ -311,7 +311,11 @@ impl SettingsEditor {
     }
 
     pub(crate) fn set_start_with_windows(&mut self, on: bool) -> Change {
-        store(&mut self.edited.start_with_windows, on)
+        store(&mut self.edited.system.start_with_windows, on)
+    }
+
+    pub(crate) fn set_show_tray_icon(&mut self, on: bool) -> Change {
+        store(&mut self.edited.system.show_tray_icon, on)
     }
 }
 

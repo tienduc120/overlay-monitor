@@ -1,5 +1,6 @@
 //! The notification-area icon: left-click and right-click reach the message window as [`crate::ui::UiEvent`]s.
 
+use std::cell::Cell;
 use std::mem::size_of;
 
 use windows::Win32::Foundation::HWND;
@@ -23,6 +24,8 @@ pub struct TrayIcon {
     tooltip: String,
     /// Borrowed from the [`Icon`] the caller keeps, which must outlive this.
     icon: HICON,
+    /// Whether the last add succeeded and nothing removed the icon since.
+    shown: Cell<bool>,
 }
 
 impl TrayIcon {
@@ -34,6 +37,7 @@ impl TrayIcon {
             window: window.handle(),
             tooltip: tooltip.to_owned(),
             icon: icon.handle(),
+            shown: Cell::new(false),
         }
     }
 
@@ -44,7 +48,22 @@ impl TrayIcon {
     pub fn readd(&self) -> Result<(), Win32Error> {
         // A copy still there would make the add fail; one that is gone makes the delete fail, which does not matter.
         Self::notify(NIM_DELETE, &self.data()).ok();
-        self.register()
+        let added = self.register();
+        self.shown.set(added.is_ok());
+        added
+    }
+
+    /// Takes the icon out of the notification area until the next `readd`.
+    pub fn remove(&self) {
+        // An icon that is not there makes the delete fail, and it is gone either way.
+        Self::notify(NIM_DELETE, &self.data()).ok();
+        self.shown.set(false);
+    }
+
+    /// Whether the icon is in the notification area, as far as this process knows: Explorer may have dropped it since.
+    #[must_use]
+    pub fn is_shown(&self) -> bool {
+        self.shown.get()
     }
 
     fn register(&self) -> Result<(), Win32Error> {

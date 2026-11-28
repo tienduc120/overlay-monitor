@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use monitor_application::{
     Field, Line, LineSettings, LoadSettingsError, OverlayPosition, SaveSettingsError, Settings, SettingsStore,
-    ShortcutKeys, StyleSettings, line_fields,
+    ShortcutKeys, StyleSettings, SystemSettings, line_fields,
 };
 use monitor_domain::Rgb;
 use serde::{Deserialize, Serialize};
@@ -90,6 +90,8 @@ struct SettingsFile {
     lock_unlock: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     start_with_windows: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show_tray_icon: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     visible: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -298,7 +300,10 @@ impl SettingsFile {
                 .map_or(defaults.update_interval, |n| interval_of(n, defaults.update_interval)),
             show_hide: shortcut(self.show_hide.as_deref(), defaults.show_hide),
             lock_unlock: shortcut(self.lock_unlock.as_deref(), defaults.lock_unlock),
-            start_with_windows: self.start_with_windows.unwrap_or(defaults.start_with_windows),
+            system: SystemSettings {
+                start_with_windows: self.start_with_windows.unwrap_or(defaults.system.start_with_windows),
+                show_tray_icon: self.show_tray_icon.unwrap_or(defaults.system.show_tray_icon),
+            },
             visible: self.visible.unwrap_or(defaults.visible),
             locked: self.locked.unwrap_or(defaults.locked),
             gpu: self.gpu,
@@ -323,7 +328,8 @@ impl SettingsFile {
             update_seconds: Some(Number::Fractional(settings.update_interval.as_secs_f64())),
             show_hide: Some(settings.show_hide.to_string()),
             lock_unlock: Some(settings.lock_unlock.to_string()),
-            start_with_windows: Some(settings.start_with_windows),
+            start_with_windows: Some(settings.system.start_with_windows),
+            show_tray_icon: Some(settings.system.show_tray_icon),
             visible: Some(settings.visible),
             locked: Some(settings.locked),
             gpu: settings.gpu.clone(),

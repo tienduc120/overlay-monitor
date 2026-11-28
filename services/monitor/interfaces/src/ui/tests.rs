@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use monitor_application::testing::{FakeDriverStatus, FakeStartupTask, FakeSystemInfo, MemoryStore};
 use monitor_application::{
-    OverlayFrame, PawnIoStatus, ReadingReport, SamplerControl, Settings, ShortcutKeys, SystemFacts, overlay_style,
+    OverlayFrame, PawnIoStatus, ReadingReport, SamplerControl, Settings, ShortcutKeys, SystemFacts, SystemSettings,
+    overlay_style,
 };
 use platform_win32::dialog::{Dialog, DialogChange};
 use platform_win32::hotkey::{Hotkey, HotkeyError};
@@ -840,7 +841,7 @@ fn turning_on_start_with_windows_creates_the_task_on_ok() {
     assert_eq!(rig.startup.calls(), [true]);
     assert!(rig.ui.settings_window.is_none());
     assert_eq!(
-        rig.store.saved().last().map(|saved| saved.start_with_windows),
+        rig.store.saved().last().map(|saved| saved.system.start_with_windows),
         Some(true)
     );
 }
@@ -853,6 +854,90 @@ fn leaving_start_with_windows_alone_does_not_touch_the_task() {
     user_did(&mut rig, 1, DialogChange::Clicked);
 
     assert_eq!(rig.startup.calls(), Vec::<bool>::new());
+}
+
+#[test]
+fn hiding_the_tray_icon_takes_it_away_on_ok_and_saves_it() {
+    let settings = Settings {
+        show_hide: plain(F18),
+        ..Settings::default()
+    };
+    let mut rig = rig(settings, MemoryStore::empty());
+    let shown_at_start = rig.ui.tray.is_shown();
+    open_settings(&mut rig);
+    dialog(&rig.ui).set_checked(306, false);
+    user_did(&mut rig, 306, DialogChange::Clicked);
+    let shown_before_ok = rig.ui.tray.is_shown();
+
+    user_did(&mut rig, 1, DialogChange::Clicked);
+
+    assert_eq!(
+        (shown_at_start, shown_before_ok, rig.ui.tray.is_shown()),
+        (true, true, false)
+    );
+    assert_eq!(
+        rig.store.saved().last().map(|saved| saved.system.show_tray_icon),
+        Some(false)
+    );
+}
+
+#[test]
+fn showing_the_tray_icon_again_adds_it_on_ok() {
+    let settings = Settings {
+        show_hide: plain(F15),
+        system: SystemSettings {
+            show_tray_icon: false,
+            ..SystemSettings::default()
+        },
+        ..Settings::default()
+    };
+    let mut rig = rig(settings, MemoryStore::empty());
+    let shown_at_start = rig.ui.tray.is_shown();
+    open_settings(&mut rig);
+    dialog(&rig.ui).set_checked(306, true);
+    user_did(&mut rig, 306, DialogChange::Clicked);
+
+    user_did(&mut rig, 1, DialogChange::Clicked);
+
+    assert_eq!((shown_at_start, rig.ui.tray.is_shown()), (false, true));
+}
+
+#[test]
+fn a_hidden_tray_icon_stays_hidden_when_explorer_restarts() {
+    let settings = Settings {
+        show_hide: plain(F19),
+        system: SystemSettings {
+            show_tray_icon: false,
+            ..SystemSettings::default()
+        },
+        ..Settings::default()
+    };
+    let mut rig = rig(settings, MemoryStore::empty());
+
+    rig.ui.handle(&rig.window, UiEvent::TaskbarRestarted);
+
+    assert!(!rig.ui.tray.is_shown());
+}
+
+#[test]
+fn the_tray_icon_shows_anyway_when_the_show_hide_shortcut_is_taken() {
+    let window = MessageWindow::create().unwrap();
+    let _holder = Hotkey::register(&window, 9, hotkey_keys(rare(F17))).unwrap();
+    let settings = Settings {
+        show_hide: rare(F17),
+        system: SystemSettings {
+            show_tray_icon: false,
+            ..SystemSettings::default()
+        },
+        ..Settings::default()
+    };
+
+    let Rig { ui, .. } = rig_on(MessageWindow::create().unwrap(), settings, MemoryStore::empty());
+
+    assert!(
+        ui.tray.is_shown(),
+        "without the icon or the shortcut there is no way back"
+    );
 }
 
 #[test]

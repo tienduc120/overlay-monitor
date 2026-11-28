@@ -56,7 +56,8 @@ fn the_defaults_are_the_specs() {
     assert_eq!(s.gpu, None);
     assert_eq!(s.show_hide.to_string(), "Ctrl+Shift+O");
     assert_eq!(s.lock_unlock.to_string(), "Ctrl+Shift+L");
-    assert!(!s.start_with_windows);
+    assert!(!s.system.start_with_windows);
+    assert!(s.system.show_tray_icon);
     assert!(s.visible);
     assert!(!s.locked);
     assert_eq!(s.position, None);

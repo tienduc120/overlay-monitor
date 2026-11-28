@@ -19,6 +19,22 @@ fn the_icon_can_be_added_added_again_and_removed() {
 }
 
 #[test]
+fn a_removed_icon_is_gone_until_it_is_added_again() {
+    let window = MessageWindow::create().unwrap();
+    let image = Icon::stock().unwrap();
+    let icon = TrayIcon::create(&window, "Overlay Monitor test", &image);
+    let before = icon.is_shown();
+    icon.readd().unwrap();
+    let added = icon.is_shown();
+
+    icon.remove();
+    let removed = icon.is_shown();
+    icon.readd().unwrap();
+
+    assert_eq!((before, added, removed, icon.is_shown()), (false, true, false, true));
+}
+
+#[test]
 fn a_tray_icon_made_before_the_shell_is_ready_is_added_later() {
     let window = MessageWindow::create().unwrap();
     let image = Icon::stock().unwrap();

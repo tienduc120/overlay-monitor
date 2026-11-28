@@ -162,6 +162,19 @@ pub(crate) fn frames_stalled(last_frame: Instant, now: Instant, interval: Durati
     now.saturating_duration_since(last_frame) > interval.saturating_mul(3).saturating_add(STALL_GRACE)
 }
 
+/// Whether the tray icon should show: as the settings say, except that it shows while the show/hide shortcut is not
+/// available, since a hidden overlay comes back only from the tray menu or by that shortcut.
+fn tray_wanted(settings: &Settings, shortcuts: &Shortcuts) -> bool {
+    if settings.system.show_tray_icon {
+        return true;
+    }
+    let forced = !shortcuts.show_hide_registered();
+    if forced {
+        tracing::warn!("the show/hide shortcut is not available, so the tray icon shows");
+    }
+    forced
+}
+
 /// Remembers the last failure of one kind of operation, so a failure that repeats every frame is logged once.
 #[derive(Debug, Default)]
 struct ErrorLog {
@@ -223,6 +236,8 @@ pub struct Ui {
     last_frame: Instant,
     draw_errors: ErrorLog,
     tray_errors: ErrorLog,
+    /// Whether the tray icon should be in the notification area, so an Explorer restart brings back only a shown one.
+    tray_wanted: bool,
     gpu_names: Vec<String>,
     startup: Box<dyn StartupTask>,
     driver: Box<dyn DriverStatus>,
@@ -256,6 +271,7 @@ impl Ui {
             tracing::warn!("the lock shortcut is not available, so the overlay starts unlocked");
             settings.locked = false;
         }
+        let tray_wanted = tray_wanted(&settings, &shortcuts);
         view.place(settings.position.as_ref());
         view.set_click_through(settings.locked);
         if settings.visible {
@@ -280,6 +296,7 @@ impl Ui {
             last_frame: Instant::now(),
             draw_errors: ErrorLog::default(),
             tray_errors: ErrorLog::default(),
+            tray_wanted,
             gpu_names,
             startup,
             driver,
@@ -291,7 +308,9 @@ impl Ui {
             ui.save_settings();
         }
         // The shell may not be ready at startup; the icon then comes with the taskbar.
-        if let Err(error) = ui.tray.readd() {
+        if ui.tray_wanted
+            && let Err(error) = ui.tray.readd()
+        {
             tracing::info!(?error, "the tray icon is not added yet; it comes with the taskbar");
         }
         if let Err(error) = window.set_tick(ui.settings.update_interval) {
@@ -468,13 +487,13 @@ impl Ui {
             self.refuse_shortcut(taken, &original);
             return;
         }
-        if edited.start_with_windows != original.start_with_windows
-            && let Err(error) = self.startup.set(edited.start_with_windows)
+        if edited.system.start_with_windows != original.system.start_with_windows
+            && let Err(error) = self.startup.set(edited.system.start_with_windows)
         {
             // The window stays open, so the shortcuts rest again.
             self.shortcuts.suspend();
             if let Some(open) = self.settings_window.as_mut() {
-                open.restore_start_with_windows(original.start_with_windows);
+                open.restore_start_with_windows(original.system.start_with_windows);
                 open.show_problem(&format!("Start with Windows: {}", error.0));
             }
             return;
@@ -485,9 +504,23 @@ impl Ui {
         }
         self.settings.show_hide = edited.show_hide;
         self.settings.lock_unlock = edited.lock_unlock;
-        self.settings.start_with_windows = edited.start_with_windows;
+        self.settings.system.start_with_windows = edited.system.start_with_windows;
+        if self.settings.system.show_tray_icon != edited.system.show_tray_icon {
+            self.settings.system.show_tray_icon = edited.system.show_tray_icon;
+            self.place_tray_icon();
+        }
         self.follow(window, edited.clone());
         self.save_settings();
+    }
+
+    /// Adds or removes the tray icon as the settings and the shortcuts now say.
+    fn place_tray_icon(&mut self) {
+        self.tray_wanted = tray_wanted(&self.settings, &self.shortcuts);
+        if self.tray_wanted {
+            self.readd_tray_icon();
+        } else {
+            self.tray.remove();
+        }
     }
 
     fn refuse_shortcut(&mut self, taken: ShortcutTaken, original: &Settings) {
@@ -528,6 +561,9 @@ impl Ui {
     }
 
     fn readd_tray_icon(&mut self) {
+        if !self.tray_wanted {
+            return;
+        }
         // The icon may still be there, or the shell not ready yet; the next restart notice tries again.
         let failure = self.tray.readd().err();
         if self.tray_errors.is_new(failure.as_ref().map(|e| e.code().0)) {

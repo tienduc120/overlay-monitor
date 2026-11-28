@@ -31,6 +31,7 @@ const LOCK_UNLOCK_KEYS: u16 = 302;
 const START_WITH_WINDOWS: u16 = 303;
 const DRIVER_STATUS: u16 = 304;
 const INSTALL_DRIVER: u16 = 305;
+const SHOW_TRAY_ICON: u16 = 306;
 const INTERVAL: u16 = 221;
 const PROBLEM: u16 = 400;
 /// `PawnIO`'s own page, where its installer is.
@@ -224,7 +225,9 @@ impl SettingsWindow {
         self.dialog.set_hotkey(SHOW_HIDE_KEYS, hotkey_keys(settings.show_hide));
         self.dialog
             .set_hotkey(LOCK_UNLOCK_KEYS, hotkey_keys(settings.lock_unlock));
-        self.dialog.set_checked(START_WITH_WINDOWS, settings.start_with_windows);
+        self.dialog
+            .set_checked(START_WITH_WINDOWS, settings.system.start_with_windows);
+        self.dialog.set_checked(SHOW_TRAY_ICON, settings.system.show_tray_icon);
     }
 
     fn show_driver(&self, status: &PawnIoStatus) {
@@ -295,7 +298,7 @@ impl SettingsWindow {
         }
     }
 
-    /// A colour's swatch, bold or italic, a line's check box, or a value's check box.
+    /// A colour's swatch, bold or italic, a general check box, a line's check box, or a value's check box.
     fn clicked(&mut self, control: u16) -> Change {
         if let Some(row) = COLOUR_ROWS.iter().find(|row| row.swatch == control) {
             return self.choose_colour(row);
@@ -304,10 +307,9 @@ impl SettingsWindow {
         match control {
             BOLD => return self.editor.set_bold(on),
             ITALIC => return self.editor.set_italic(on),
+            START_WITH_WINDOWS => return self.editor.set_start_with_windows(on),
+            SHOW_TRAY_ICON => return self.editor.set_show_tray_icon(on),
             _ => {}
-        }
-        if control == START_WITH_WINDOWS {
-            return self.editor.set_start_with_windows(on);
         }
         if let Some(row) = LINE_ROWS.iter().find(|row| row.check == control) {
             self.enable_values(row.line, on);
@@ -435,15 +437,15 @@ pub(crate) fn seconds_text(interval: Duration) -> String {
 }
 
 /// `edited`, but shown or hidden, locked or not, and placed as the overlay is now: those change outside the window
-/// while it is open, and the window must not undo them. The shortcuts and the start with Windows are not previews: they
-/// take effect on OK, once Windows has accepted them.
+/// while it is open, and the window must not undo them. The shortcuts, the start with Windows, and the tray icon are not
+/// previews: they take effect on OK.
 pub(crate) fn keep_live_view_state(edited: Settings, live: &Settings) -> Settings {
     Settings {
         visible: live.visible,
         locked: live.locked,
         show_hide: live.show_hide,
         lock_unlock: live.lock_unlock,
-        start_with_windows: live.start_with_windows,
+        system: live.system,
         position: live.position.clone(),
         ..edited
     }
@@ -518,7 +520,7 @@ pub(crate) fn settings_template() -> DialogTemplate {
     }
 }
 
-/// The two shortcuts, start with Windows, and the sensor driver's state with its Install… button.
+/// The two shortcuts, start with Windows and the tray icon, and the sensor driver's state with its Install… button.
 fn general_items() -> Vec<DialogItem> {
     const FIELD_LEFT: i16 = INSIDE_LEFT + 52;
     let [show_hide, lock_unlock, start, driver] = [12, 28, 44, 60].map(|offset: i16| GENERAL_TOP + offset);
@@ -543,6 +545,12 @@ fn general_items() -> Vec<DialogItem> {
             ItemKind::CheckBox,
             "Start with Windows",
             (INSIDE_LEFT, start, 120, 10),
+        ),
+        item(
+            SHOW_TRAY_ICON,
+            ItemKind::CheckBox,
+            "Show tray icon",
+            (INSIDE_LEFT + 130, start, 100, 10),
         ),
         item(
             DRIVER_STATUS,

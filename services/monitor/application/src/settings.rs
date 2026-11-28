@@ -220,6 +220,23 @@ pub struct OverlayPosition {
     pub y: i32,
 }
 
+/// How the app sits in Windows, apart from the overlay itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SystemSettings {
+    pub start_with_windows: bool,
+    /// Whether the notification area shows the app's icon; the overlay's menu and the shortcuts work either way.
+    pub show_tray_icon: bool,
+}
+
+impl Default for SystemSettings {
+    fn default() -> Self {
+        Self {
+            start_with_windows: false,
+            show_tray_icon: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub style: StyleSettings,
@@ -228,7 +245,7 @@ pub struct Settings {
     pub gpu: Option<String>,
     pub show_hide: ShortcutKeys,
     pub lock_unlock: ShortcutKeys,
-    pub start_with_windows: bool,
+    pub system: SystemSettings,
     pub visible: bool,
     pub locked: bool,
     pub position: Option<OverlayPosition>,
@@ -257,7 +274,7 @@ impl Settings {
             gpu: None,
             show_hide: ShortcutKeys::of(Shortcut::SHOW_HIDE),
             lock_unlock: ShortcutKeys::of(Shortcut::LOCK_UNLOCK),
-            start_with_windows: false,
+            system: SystemSettings::default(),
             visible: true,
             locked: false,
             position: None,

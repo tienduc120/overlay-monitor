@@ -10,7 +10,7 @@ A small always-on-top readout of FPS, CPU, GPU, and memory load and temperature,
 2. Download `overlay-monitor-<version>-windows-x64.zip` from [Releases](https://github.com/tienduc120/overlay-monitor/releases/latest) and unzip it anywhere. Keep the `modules` folder next to the exe.
 3. Run `overlay-monitor.exe` and accept the administrator prompt (FPS and the PawnIO sensors need it). The exe is not code-signed yet: if Windows says "Windows protected your PC", choose **More info → Run anyway**.
 4. The overlay appears at the top-left. Drag it anywhere (it snaps to monitor edges and remembers its place). Right-click it, or the tray icon, for **Settings…**, **Lock position**, **Copy diagnostics**, and **Exit**.
-5. **Settings → Start with Windows** starts it at sign-in with no administrator prompt.
+5. **Settings → Start with Windows** starts it at sign-in with no administrator prompt. **Show tray icon** (on by default) can hide the icon; the overlay's right-click menu and the shortcuts below still reach everything.
 
 | Shortcut | Does |
 | --- | --- |

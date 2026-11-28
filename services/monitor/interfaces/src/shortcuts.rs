@@ -33,6 +33,12 @@ impl Shortcuts {
         self.lock_unlock.is_some()
     }
 
+    /// Whether the show/hide shortcut works, which decides whether the tray icon may stay hidden: a hidden overlay
+    /// can only be brought back from the tray menu or by this shortcut.
+    pub fn show_hide_registered(&self) -> bool {
+        self.show_hide.is_some()
+    }
+
     /// Gives both combinations back, so a shortcut field can capture them while the settings window is open.
     pub fn suspend(&mut self) {
         self.show_hide = None;

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use monitor_application::{
-    Field, Line, LineSettings, OverlayPosition, PawnIoStatus, Settings, ShortcutKeys, StyleSettings,
+    Field, Line, LineSettings, OverlayPosition, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings,
 };
 use platform_win32::dialog::{DECORATIVE_ID, DialogChange, ItemKind};
 use platform_win32::text::installed_font_families;
@@ -49,7 +49,7 @@ fn every_control_id_appears_once() {
     let mut expected: Vec<u16> = vec![1, 2, 220, 221, 400];
     expected.extend([101, 102, 103, 105, 106, 108, 109, 111, 112, 113]);
     expected.extend(201..=204);
-    expected.extend(301..=305);
+    expected.extend(301..=306);
     expected.extend(211..=214);
     expected.extend([231, 232, 233, 241, 242, 251, 252, 253, 254, 255, 261, 262, 263, 264]);
     expected.sort_unstable();
@@ -289,6 +289,10 @@ fn the_live_view_state_wins_over_the_edited_copy() {
     let live = Settings {
         visible: false,
         locked: true,
+        system: SystemSettings {
+            show_tray_icon: false,
+            ..SystemSettings::default()
+        },
         position: Some(OverlayPosition {
             monitor: r"\\.\DISPLAY2".to_owned(),
             x: 10,
@@ -412,7 +416,10 @@ fn clicking_install_asks_the_ui_to_open_the_page() {
 fn opening_fills_the_shortcut_fields_and_the_start_box() {
     let window = MessageWindow::create().unwrap();
     let settings = Settings {
-        start_with_windows: true,
+        system: SystemSettings {
+            start_with_windows: true,
+            ..SystemSettings::default()
+        },
         ..Settings::default()
     };
 
@@ -464,7 +471,40 @@ fn a_ticked_start_box_reaches_the_finished_settings() {
     let WindowOutcome::Finished(settings) = outcome else {
         panic!("expected the end of the edit, got {outcome:?}");
     };
-    assert!(settings.start_with_windows);
+    assert!(settings.system.start_with_windows);
+}
+
+#[test]
+fn the_tray_box_opens_ticked_and_unticking_it_reaches_the_finished_settings() {
+    let window = MessageWindow::create().unwrap();
+    let mut opened = open(&window);
+    let ticked = opened.dialog.is_checked(306);
+
+    opened.dialog.set_checked(306, false);
+    opened.on_event(306, DialogChange::Clicked);
+    let outcome = opened.on_event(1, DialogChange::Clicked);
+
+    let WindowOutcome::Finished(settings) = outcome else {
+        panic!("expected the end of the edit, got {outcome:?}");
+    };
+    assert!(ticked);
+    assert!(!settings.system.show_tray_icon);
+}
+
+#[test]
+fn the_tray_box_is_in_the_general_group_beside_start_with_windows() {
+    let template = settings_template();
+
+    let tray = control(&template, 306);
+    let start = control(&template, 303);
+
+    assert_eq!(tray.len(), 1);
+    assert_eq!(
+        (tray[0].kind, tray[0].text.as_str()),
+        (ItemKind::CheckBox, "Show tray icon")
+    );
+    assert_eq!(tray[0].y, start[0].y, "on the same row");
+    assert!(tray[0].x >= start[0].x + start[0].width, "after the start box");
 }
 
 #[test]
