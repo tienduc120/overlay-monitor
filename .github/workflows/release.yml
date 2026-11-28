@@ -1,0 +1,70 @@
+# Protected. Builds the Windows zip and the Microsoft Store package when a version tag is pushed (ADR-0023). The zip is
+# published unsigned and asks for administrator at every start; the package starts as the user and is kept as a workflow
+# artifact for the maintainer to upload to Partner Center, where the Store signs it.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rustup reads rust-toolchain.toml, so the release builds with exactly the pinned toolchain.
+      - name: Toolchain
+        run: rustup show
+
+      # Downloaded and hash-checked into target\release\modules, never committed; both downloads carry them.
+      - name: PawnIO modules
+        run: cargo xtask modules
+
+      # No build cache here: a release must not restore a cache other workflows can write.
+      - name: Build the zip's exe
+        run: cargo build --release --locked -p monitor-api --features elevated
+
+      - name: Package the zip
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $dir = "overlay-monitor-$env:TAG-windows-x64"
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          Copy-Item target/release/overlay-monitor.exe, README.md, LICENSE, NOTICE.md, PRIVACY.md -Destination $dir
+          Copy-Item target/release/modules -Destination $dir -Recurse
+          Compress-Archive -Path "$dir/*" -DestinationPath "$dir.zip"
+
+      # The same exe without the elevated feature, which the Store package needs.
+      - name: Build the Store's exe
+        run: cargo build --release --locked -p monitor-api
+
+      # The package carries the workspace version, so a tag that differs from it would ship under the wrong number.
+      - name: Package for the Store
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          cargo xtask msix
+          if (-not (Test-Path "target/msix/overlay-monitor-$env:TAG-x64.msix")) { throw "the tag $env:TAG is not the workspace version" }
+
+      # Unsigned, it installs nowhere but through the Store, so it is not a release asset.
+      - name: Keep the Store package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: overlay-monitor-store-package
+          path: target/msix/overlay-monitor-${{ github.ref_name }}-x64.msix
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$env:TAG" "overlay-monitor-$env:TAG-windows-x64.zip" --generate-notes
