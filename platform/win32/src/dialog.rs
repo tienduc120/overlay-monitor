@@ -8,34 +8,37 @@ use std::ptr;
 use std::rc::Rc;
 use std::sync::Once;
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     COLOR_WINDOWFRAME, CreateFontIndirectW, CreateSolidBrush, DeleteObject, DrawFocusRect, FW_BOLD, FillRect,
     FrameRect, GetObjectW, GetSysColorBrush, HBRUSH, HFONT, HGDIOBJ, InvalidateRect, LOGFONTW,
-    MONITOR_DEFAULTTONEAREST, MonitorFromWindow,
+    MONITOR_DEFAULTTONEAREST, MapWindowPoints, MonitorFromWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
 use windows::Win32::UI::Controls::{
     DRAWITEMSTRUCT, HKCOMB_NONE, HKCOMB_S, HKM_GETHOTKEY, HKM_SETHOTKEY, HKM_SETRULES, HOTKEYF_ALT, HOTKEYF_CONTROL,
-    HOTKEYF_SHIFT, ICC_HOTKEY_CLASS, ICC_UPDOWN_CLASS, INITCOMMONCONTROLSEX, InitCommonControlsEx, ODS_FOCUS,
-    UDM_GETBUDDY, UDM_GETRANGE32, UDM_SETBUDDY, UDM_SETPOS32, UDM_SETRANGE32, UDS_ALIGNRIGHT, UDS_ARROWKEYS,
-    UDS_NOTHOUSANDS, UDS_SETBUDDYINT,
+    HOTKEYF_SHIFT, ICC_BAR_CLASSES, ICC_HOTKEY_CLASS, ICC_UPDOWN_CLASS, INITCOMMONCONTROLSEX, InitCommonControlsEx,
+    ODS_FOCUS, TOOLTIP_FLAGS, TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_GETTEXTW,
+    TTM_NEWTOOLRECTW, TTM_SETMAXTIPWIDTH, TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW, UDM_GETBUDDY, UDM_GETRANGE32,
+    UDM_SETBUDDY, UDM_SETPOS32, UDM_SETRANGE32, UDS_ALIGNRIGHT, UDS_ARROWKEYS, UDS_NOTHOUSANDS, UDS_SETBUDDYINT,
 };
+#[cfg(test)]
+use windows::Win32::UI::Controls::{TTHITTESTINFOW, TTM_HITTESTW};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
 use windows::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_GROUPBOX, BS_OWNERDRAW, BS_PUSHBUTTON,
     BS_PUSHLIKE, CB_ADDSTRING, CB_ERR, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
-    CreateDialogIndirectParamW, DS_CENTER, DS_MODALFRAME, DS_SETFONT, DestroyWindow, EN_CHANGE, ES_AUTOHSCROLL,
-    ES_NUMBER, GWLP_USERDATA, GetDlgCtrlID, GetDlgItem, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, IDC_HAND, IsIconic, LoadCursorW, PostMessageW, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE,
-    SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
-    ShowWindow, WINDOW_LONG_PTR_INDEX, WM_APP, WM_CLOSE, WM_COMMAND, WM_DPICHANGED, WM_DRAWITEM, WM_GETFONT,
-    WM_INITDIALOG, WM_SETCURSOR, WM_SETFONT, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_POPUP, WS_SYSMENU,
-    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    CW_USEDEFAULT, CreateDialogIndirectParamW, CreateWindowExW, DS_CENTER, DS_MODALFRAME, DS_SETFONT, DestroyWindow,
+    EN_CHANGE, ES_AUTOHSCROLL, ES_NUMBER, GWLP_USERDATA, GetDlgCtrlID, GetDlgItem, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, IDC_HAND, IsIconic, LoadCursorW, PostMessageW, SW_RESTORE, SW_SHOW,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND,
+    WM_DPICHANGED, WM_DRAWITEM, WM_GETFONT, WM_INITDIALOG, WM_SETCURSOR, WM_SETFONT, WS_BORDER, WS_CAPTION, WS_CHILD,
+    WS_EX_APPWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR};
 
 use crate::Win32Error;
 use crate::hotkey::HotkeyKeys;
@@ -126,6 +129,10 @@ const CANCEL_ID: u16 = 2;
 /// `DWLP_MSGRESULT`: where a dialog procedure leaves the answer to a message it handled, since its return value only
 /// says it was handled.
 const MESSAGE_RESULT: WINDOW_LONG_PTR_INDEX = WINDOW_LONG_PTR_INDEX(0);
+/// How wide a tip grows before it wraps, in pixels at 100 % scale.
+const TIP_WIDTH_AT_96_DPI: u32 = 320;
+/// The longest tip text read back, in UTF-16 units.
+const TIP_TEXT_LIMIT: usize = 512;
 /// Posted to the dialog when its DPI changes, to arrive once Windows has rescaled it.
 const AFTER_DPI_CHANGE: u32 = WM_APP + 1;
 const FONT_POINTS: u16 = 9;
@@ -249,6 +256,10 @@ struct State {
     faces: Vec<(u16, Face)>,
     /// The fonts the toggles draw in now, freed once replaced or once the window is gone.
     face_fonts: RefCell<Vec<HFONT>>,
+    /// The window that shows the controls' tips, once one has a tip.
+    tips: Cell<Option<HWND>>,
+    /// The controls that have a tip, whose place in the dialog the tip window watches for when they are greyed.
+    tipped: RefCell<Vec<u16>>,
 }
 
 /// An open modeless dialog; dropping it destroys the window.
@@ -265,10 +276,10 @@ fn init_common_controls() {
     ONCE.call_once(|| {
         let classes = INITCOMMONCONTROLSEX {
             dwSize: u32::try_from(size_of::<INITCOMMONCONTROLSEX>()).unwrap_or(u32::MAX),
-            dwICC: ICC_HOTKEY_CLASS | ICC_UPDOWN_CLASS,
+            dwICC: ICC_HOTKEY_CLASS | ICC_UPDOWN_CLASS | ICC_BAR_CLASSES,
         };
-        // SAFETY: `classes` is a live local with its size set. A failure leaves the hotkey and arrow controls
-        // unregistered, which the dialog's creation then reports.
+        // SAFETY: `classes` is a live local with its size set. A failure leaves the hotkey, arrow, and tip controls
+        // unregistered, which the dialog's creation, or the first tip's, then reports.
         unsafe { InitCommonControlsEx(&raw const classes) }.as_bool();
     });
 }
@@ -322,6 +333,8 @@ impl Dialog {
                 })
                 .collect(),
             face_fonts: RefCell::new(Vec::new()),
+            tips: Cell::new(None),
+            tipped: RefCell::new(Vec::new()),
         });
         // SAFETY: no name asks for this executable's own module.
         let instance = unsafe { GetModuleHandleW(None) }?;
@@ -622,6 +635,117 @@ impl Dialog {
         }
     }
 
+    /// Shows `text` while the mouse rests on control `id`, enabled or greyed; once per control.
+    pub fn set_tooltip(&self, id: u16, text: &str) {
+        let (Some(control), Some(tips)) = (self.control(id), self.tip_window()) else {
+            return;
+        };
+        let mut wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+        let text = PWSTR(wide.as_mut_ptr());
+        // An enabled control takes the mouse itself; a greyed one leaves it to the dialog, so the tip is in both.
+        let tools = [
+            tool_info(
+                self.window,
+                TTF_IDISHWND | TTF_SUBCLASS,
+                control.0.expose_provenance(),
+                RECT::default(),
+                text,
+            ),
+            tool_info(
+                self.window,
+                TTF_SUBCLASS,
+                usize::from(id),
+                place_in(self.window, control),
+                text,
+            ),
+        ];
+        for tool in &tools {
+            // SAFETY: the tip window is alive; the description and the text it points to outlive the call, which
+            // copies both.
+            unsafe { SendMessageW(tips, TTM_ADDTOOLW, None, Some(tool_param(tool))) };
+        }
+        self.state.tipped.borrow_mut().push(id);
+    }
+
+    /// The tip control `id` shows, or `None` when it has none.
+    pub fn tooltip(&self, id: u16) -> Option<String> {
+        let (tips, control) = (self.state.tips.get()?, self.control(id)?);
+        let mut buffer = [0_u16; TIP_TEXT_LIMIT];
+        let tool = tool_info(
+            self.window,
+            TTF_IDISHWND,
+            control.0.expose_provenance(),
+            RECT::default(),
+            PWSTR(buffer.as_mut_ptr()),
+        );
+        // SAFETY: the tip window is alive; the description and the buffer it points to are live locals, and the
+        // buffer's length is passed. A control without a tip leaves the buffer empty.
+        unsafe { SendMessageW(tips, TTM_GETTEXTW, Some(WPARAM(buffer.len())), Some(tool_param(&tool))) };
+        let end = buffer.iter().position(|&unit| unit == 0).unwrap_or(buffer.len());
+        (end > 0).then(|| String::from_utf16_lossy(buffer.get(..end).unwrap_or_default()))
+    }
+
+    /// The id of the tip the dialog shows over the middle of control `id`'s place, as the mouse would find it there
+    /// while the control is greyed.
+    #[cfg(test)]
+    fn tip_over_place_of(&self, id: u16) -> Option<usize> {
+        let (tips, control) = (self.state.tips.get()?, self.control(id)?);
+        let place = place_in(self.window, control);
+        let mut hit = TTHITTESTINFOW {
+            hwnd: self.window,
+            pt: POINT {
+                x: i32::midpoint(place.left, place.right),
+                y: i32::midpoint(place.top, place.bottom),
+            },
+            ti: tool_info(self.window, TOOLTIP_FLAGS(0), 0, RECT::default(), PWSTR::null()),
+        };
+        // SAFETY: the tip window is alive; `hit` is a live local the call fills.
+        let found = unsafe {
+            SendMessageW(
+                tips,
+                TTM_HITTESTW,
+                None,
+                Some(LPARAM(ptr::from_mut(&mut hit).expose_provenance().cast_signed())),
+            )
+        };
+        (found.0 != 0).then_some(hit.ti.uId)
+    }
+
+    /// The dialog's tip window, made the first time a control asks for a tip; the dialog owns it, so it goes with it.
+    fn tip_window(&self) -> Option<HWND> {
+        if let Some(tips) = self.state.tips.get() {
+            return Some(tips);
+        }
+        // SAFETY: no name asks for this executable's own module.
+        let instance = unsafe { GetModuleHandleW(None) }.ok()?;
+        // SAFETY: the class is the common controls' tip class, which `init_common_controls` registered; the owner is
+        // the live dialog.
+        let tips = unsafe {
+            CreateWindowExW(
+                WS_EX_TOPMOST,
+                TOOLTIPS_CLASSW,
+                PCWSTR::null(),
+                WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP | TTS_NOPREFIX),
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                Some(self.window),
+                None,
+                Some(instance.into()),
+                None,
+            )
+        }
+        .ok()?;
+        // SAFETY: the dialog is alive.
+        let dpi = unsafe { GetDpiForWindow(self.window) };
+        let width = isize::try_from(TIP_WIDTH_AT_96_DPI * dpi.max(96) / 96).unwrap_or(isize::MAX);
+        // SAFETY: the tip window is alive; the argument is a width in pixels, past which a tip wraps.
+        unsafe { SendMessageW(tips, TTM_SETMAXTIPWIDTH, None, Some(LPARAM(width))) };
+        self.state.tips.set(Some(tips));
+        Some(tips)
+    }
+
     /// The font a control draws its text in.
     #[cfg(test)]
     fn font_of(&self, id: u16) -> Option<LOGFONTW> {
@@ -739,6 +863,76 @@ fn apply_faces(window: HWND, state: &State) {
     }
 }
 
+/// Moves the tip over each tipped control's place to where the control is now, after a DPI change rescaled the dialog.
+fn move_tip_places(window: HWND, state: &State) {
+    let Some(tips) = state.tips.get() else {
+        return;
+    };
+    for &id in state.tipped.borrow().iter() {
+        // SAFETY: the dialog is alive; a missing id only makes the call fail.
+        let Ok(control) = (unsafe { GetDlgItem(Some(window), i32::from(id)) }) else {
+            continue;
+        };
+        let tool = tool_info(
+            window,
+            TTF_SUBCLASS,
+            usize::from(id),
+            place_in(window, control),
+            PWSTR::null(),
+        );
+        // SAFETY: the tip window is alive; the description is a live local the call reads.
+        unsafe { SendMessageW(tips, TTM_NEWTOOLRECTW, None, Some(tool_param(&tool))) };
+    }
+}
+
+/// A tip's description: the window it belongs to, its id there, the place it covers when it is not a whole window,
+/// and its text.
+fn tool_info(window: HWND, flags: TOOLTIP_FLAGS, id: usize, place: RECT, text: PWSTR) -> TTTOOLINFOW {
+    TTTOOLINFOW {
+        // Without the last field: version 5 of the common controls, which a program without their version 6 in its
+        // manifest gets, refuses the longer size, and version 6 takes the shorter one too.
+        cbSize: u32::try_from(std::mem::offset_of!(TTTOOLINFOW, lpReserved)).unwrap_or(u32::MAX),
+        uFlags: flags,
+        hwnd: window,
+        uId: id,
+        rect: place,
+        lpszText: text,
+        ..TTTOOLINFOW::default()
+    }
+}
+
+fn tool_param(tool: &TTTOOLINFOW) -> LPARAM {
+    LPARAM(ptr::from_ref(tool).expose_provenance().cast_signed())
+}
+
+/// Where `control` is, in the dialog's client coordinates; empty when Windows cannot say.
+fn place_in(dialog: HWND, control: HWND) -> RECT {
+    let mut rect = RECT::default();
+    // SAFETY: the control is alive and `rect` is a live local.
+    if unsafe { GetWindowRect(control, &raw mut rect) }.is_err() {
+        return RECT::default();
+    }
+    let mut corners = [
+        POINT {
+            x: rect.left,
+            y: rect.top,
+        },
+        POINT {
+            x: rect.right,
+            y: rect.bottom,
+        },
+    ];
+    // SAFETY: the dialog is alive; the points are a live local array the call rewrites.
+    unsafe { MapWindowPoints(None, Some(dialog), &mut corners) };
+    let [top_left, bottom_right] = corners;
+    RECT {
+        left: top_left.x,
+        top: top_left.y,
+        right: bottom_right.x,
+        bottom: bottom_right.y,
+    }
+}
+
 /// `base`, the dialog's font, in `face`.
 fn face_description(mut base: LOGFONTW, face: Face) -> LOGFONTW {
     match face {
@@ -799,6 +993,7 @@ unsafe extern "system" fn dialog_procedure(window: HWND, message: u32, wparam: W
         }
         AFTER_DPI_CHANGE => {
             apply_faces(window, state);
+            move_tip_places(window, state);
             1
         }
         _ => 0,

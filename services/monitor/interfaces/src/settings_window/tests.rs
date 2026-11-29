@@ -573,6 +573,37 @@ fn a_build_that_always_asks_shows_the_admin_box_ticked_and_fixed() {
 }
 
 #[test]
+fn the_fixed_admin_box_says_why_in_a_tip_and_the_choosable_one_needs_none() {
+    let window = MessageWindow::create().unwrap();
+    let always = SettingsWindow::open(
+        &window,
+        &Settings::default(),
+        &gpu_names(),
+        &PawnIoStatus::NotInstalled,
+        Elevation::Always,
+    )
+    .unwrap();
+    let tip = always.dialog.tooltip(307).unwrap();
+    drop(always);
+
+    let chosen = open(&window);
+
+    assert!(tip.contains("always runs as administrator"), "{tip}");
+    assert!(tip.contains("Microsoft Store"), "{tip}");
+    assert_eq!(chosen.dialog.tooltip(307), None);
+}
+
+#[test]
+fn b_and_i_name_themselves_in_a_tip() {
+    let window = MessageWindow::create().unwrap();
+
+    let opened = open(&window);
+
+    assert_eq!(opened.dialog.tooltip(112).as_deref(), Some("Bold"));
+    assert_eq!(opened.dialog.tooltip(113).as_deref(), Some("Italic"));
+}
+
+#[test]
 fn the_admin_box_is_in_the_general_group_above_the_driver() {
     let template = settings_template();
 

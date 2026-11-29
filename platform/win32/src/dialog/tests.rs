@@ -5,8 +5,8 @@ use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_ESCAPE, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, GetDlgItem, GetWindowRect, PostMessageW, SendMessageW, WM_CLOSE, WM_COMMAND, WM_DPICHANGED, WM_GETFONT,
-    WM_KEYDOWN, WM_SETFONT,
+    BN_CLICKED, GetDlgItem, GetWindowRect, PostMessageW, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos,
+    WM_CLOSE, WM_COMMAND, WM_DPICHANGED, WM_GETFONT, WM_KEYDOWN, WM_SETFONT,
 };
 
 use super::{
@@ -346,6 +346,66 @@ fn a_disabled_control_reads_back_as_disabled() {
     assert!(dialog.is_enabled(EDIT));
 }
 
+#[test]
+fn a_tooltip_reads_back_and_a_control_without_one_has_none() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = open_with(&window);
+
+    dialog.set_tooltip(CHECK, "Why it is on");
+
+    assert_eq!(dialog.tooltip(CHECK).as_deref(), Some("Why it is on"));
+    assert_eq!(dialog.tooltip(EDIT), None);
+}
+
+#[test]
+fn a_greyed_control_keeps_its_tooltip_through_the_dialog() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = open_with(&window);
+    dialog.set_tooltip(CHECK, "Why it is greyed");
+
+    dialog.set_enabled(CHECK, false);
+
+    // A greyed control gets no mouse messages and the dialog gets them instead, so a tip must cover its place there.
+    assert_eq!(dialog.tip_over_place_of(CHECK), Some(usize::from(CHECK)));
+}
+
+#[test]
+fn a_greyed_controls_tip_follows_it_when_a_dpi_change_moves_it() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = open_with(&window);
+    dialog.set_tooltip(CHECK, "Why it is greyed");
+    dialog.set_enabled(CHECK, false);
+    // SAFETY: the dialog and its control are live; the control moves as a rescale would move it.
+    unsafe {
+        let control = GetDlgItem(Some(dialog.window), i32::from(CHECK)).unwrap();
+        SetWindowPos(control, None, 20, 150, 0, 0, SWP_NOSIZE | SWP_NOZORDER).unwrap();
+    }
+
+    pretend_dpi_change(&window, &dialog);
+
+    assert_eq!(dialog.tip_over_place_of(CHECK), Some(usize::from(CHECK)));
+}
+
+/// Sends the message Windows sends when the dialog moves to a monitor of another scale, with the window's own
+/// rectangle, and waits until what it posted is handled.
+fn pretend_dpi_change(window: &MessageWindow, dialog: &Dialog) {
+    // SAFETY: the dialog is live; the arguments are its DPI twice and a pointer to its rectangle, a live local.
+    unsafe {
+        let mut rect = RECT::default();
+        GetWindowRect(dialog.window, &raw mut rect).unwrap();
+        let dpi = usize::try_from(GetDpiForWindow(dialog.window)).unwrap();
+        SendMessageW(
+            dialog.window,
+            WM_DPICHANGED,
+            Some(WPARAM(dpi | (dpi << 16))),
+            Some(LPARAM(ptr::from_ref(&rect).expose_provenance().cast_signed())),
+        );
+    }
+    // A timer comes only once the messages posted before it are handled.
+    window.set_tick(Duration::from_millis(50)).unwrap();
+    loop_events(window, |event| event == UiEvent::Tick);
+}
+
 const SIZE: u16 = 20;
 const SIZE_ARROWS: u16 = 21;
 const SWATCH: u16 = 22;
@@ -523,25 +583,15 @@ fn a_toggle_reads_and_sets_like_a_check_box_and_wears_its_face() {
 fn a_toggle_gets_its_face_back_after_windows_resets_the_fonts_for_a_new_dpi() {
     let window = MessageWindow::create().unwrap();
     let dialog = Dialog::open(&window, &toggle_template()).unwrap();
-    // SAFETY: the dialog and its control are live; the messages are a font query, a font change, and the DPI change
-    // Windows sends when the dialog moves to a monitor of another scale, with the window's own rectangle.
+    // SAFETY: the dialog and its control are live; the messages are a font query and the font change Windows makes
+    // to every control after a DPI change.
     unsafe {
         let control = GetDlgItem(Some(dialog.window), i32::from(BOLD)).unwrap();
         let font = SendMessageW(dialog.window, WM_GETFONT, None, None).0.cast_unsigned();
         SendMessageW(control, WM_SETFONT, Some(WPARAM(font)), Some(LPARAM(0)));
-        let mut rect = RECT::default();
-        GetWindowRect(dialog.window, &raw mut rect).unwrap();
-        let dpi = usize::try_from(GetDpiForWindow(dialog.window)).unwrap();
-        SendMessageW(
-            dialog.window,
-            WM_DPICHANGED,
-            Some(WPARAM(dpi | (dpi << 16))),
-            Some(LPARAM(ptr::from_ref(&rect).expose_provenance().cast_signed())),
-        );
     }
-    // A timer comes only once the messages posted before it are handled.
-    window.set_tick(Duration::from_millis(50)).unwrap();
-    loop_events(&window, |event| event == UiEvent::Tick);
+
+    pretend_dpi_change(&window, &dialog);
 
     assert_eq!(dialog.font_of(BOLD).unwrap().lfWeight, 700);
 }

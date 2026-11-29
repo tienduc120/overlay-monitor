@@ -41,6 +41,9 @@ const PROBLEM: u16 = 400;
 /// `PawnIO`'s own page, where its installer is.
 pub(crate) const PAWNIO_URL: &str = "https://pawnio.eu/";
 const AUTOMATIC_GPU: &str = "Automatic (most video memory)";
+/// Why the administrator box is greyed in a build that asks for administrator at every start.
+const ALWAYS_ADMINISTRATOR_TIP: &str = "This version always runs as administrator, so it cannot be turned off here. \
+                                        The Microsoft Store version lets you choose.";
 
 /// A colour and the swatch that shows it and opens its picker when clicked.
 struct ColourRow {
@@ -192,6 +195,13 @@ impl SettingsWindow {
         };
         opened.fill(settings);
         opened.show_driver(pawnio);
+        opened.dialog.set_tooltip(BOLD, "Bold");
+        opened.dialog.set_tooltip(ITALIC, "Italic");
+        if elevation == Elevation::Always {
+            opened
+                .dialog
+                .set_tooltip(RUN_AS_ADMINISTRATOR, ALWAYS_ADMINISTRATOR_TIP);
+        }
         Ok(opened)
     }
 
