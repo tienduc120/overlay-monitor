@@ -60,6 +60,8 @@ const CLASS_STATIC: u16 = 0x0082;
 const CLASS_COMBO_BOX: u16 = 0x0085;
 const CLASS_HOTKEY: &str = "msctls_hotkey32";
 const CLASS_UPDOWN: &str = "msctls_updown32";
+/// `SS_NOPREFIX`: a label shows an `&` as written, where Windows would take it to mark a keyboard shortcut.
+const NO_PREFIX: u32 = 0x0080;
 
 /// What an item of the dialog is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +88,8 @@ pub enum ItemKind {
     },
     /// A button that stays pressed while it is on, read and set like a check box, its text in `Face`.
     Toggle(Face),
+    /// A label in a bigger, bold font, which names what the window is about.
+    Heading,
 }
 
 /// The typeface of a toggle's text, made from the dialog's own font.
@@ -155,7 +159,7 @@ fn item_class_and_style(kind: ItemKind) -> (Class, u32) {
     let child = WS_CHILD.0 | WS_VISIBLE.0;
     let input = child | WS_TABSTOP.0;
     match kind {
-        ItemKind::Label => (Class::Atom(CLASS_STATIC), child),
+        ItemKind::Label | ItemKind::Heading => (Class::Atom(CLASS_STATIC), child | NO_PREFIX),
         ItemKind::GroupBox => (Class::Atom(CLASS_BUTTON), child | BS_GROUPBOX as u32),
         ItemKind::CheckBox => (Class::Atom(CLASS_BUTTON), input | BS_AUTOCHECKBOX as u32),
         ItemKind::Toggle(_) => (
@@ -260,9 +264,7 @@ struct State {
     quiet: Cell<bool>,
     /// The swatches' colours (as `COLORREF` values) and the brushes that paint them.
     swatches: RefCell<HashMap<u16, (u32, HBRUSH)>>,
-    /// Each toggle and the face of its text.
-    faces: Vec<(u16, Face)>,
-    /// The fonts the toggles draw in now, freed once replaced or once the window is gone.
+    /// The fonts the toggles, headings, and hotkey fields draw in now, freed once replaced or once the window is gone.
     face_fonts: RefCell<Vec<HFONT>>,
     /// The window that shows the controls' tips, once one has a tip.
     tips: Cell<Option<HWND>>,
@@ -336,16 +338,6 @@ impl Dialog {
             sink: owner.sink(),
             quiet: Cell::new(false),
             swatches: RefCell::new(HashMap::new()),
-            faces: template
-                .items
-                .iter()
-                .filter_map(|item| {
-                    let ItemKind::Toggle(face) = item.kind else {
-                        return None;
-                    };
-                    Some((item.id, face))
-                })
-                .collect(),
             face_fonts: RefCell::new(Vec::new()),
             tips: Cell::new(None),
             tipped: RefCell::new(Vec::new()),
@@ -373,7 +365,7 @@ impl Dialog {
             // White, which is what the picker shows in an unused slot.
             custom_colours: Cell::new([COLORREF(0x00FF_FFFF); 16]),
         };
-        dialog.queue.set_dialog(Some(window));
+        dialog.queue.add_dialog(window);
         dialog.prepare(template, place, dark);
         // SAFETY: the window is ours; the calls have no other preconditions.
         unsafe { ShowWindow(window, SW_SHOW) }.as_bool();
@@ -804,6 +796,18 @@ impl Dialog {
         font_description(HFONT(ptr::with_exposed_provenance_mut(font.cast_unsigned())))
     }
 
+    /// Greys the whole dialog, or makes it usable again: while another window stands in front of it, as a modal one
+    /// would.
+    pub fn set_usable(&self, on: bool) {
+        // SAFETY: the window is alive. The result is the previous state, which does not matter.
+        unsafe { EnableWindow(self.window, on) }.as_bool();
+    }
+
+    pub fn is_usable(&self) -> bool {
+        // SAFETY: the window is alive.
+        unsafe { IsWindowEnabled(self.window) }.as_bool()
+    }
+
     pub fn is_enabled(&self, id: u16) -> bool {
         // SAFETY: the control is alive.
         self.control(id)
@@ -859,7 +863,7 @@ fn delete_brush(brush: HBRUSH) {
 
 impl Drop for Dialog {
     fn drop(&mut self) {
-        self.queue.set_dialog(None);
+        self.queue.remove_dialog(self.window);
         // SAFETY: the window was created on this thread, which owns it, and is destroyed once, here, before the
         // state its procedure reads is freed. A window already gone (its owner was destroyed first) only fails.
         unsafe { DestroyWindow(self.window) }.ok();
@@ -872,8 +876,9 @@ impl Drop for Dialog {
     }
 }
 
-/// Gives each toggle its face, made from the dialog's font as it is now, and frees the fonts these replace. Windows
-/// hands every control the dialog's font again after a DPI change, so this runs then too.
+/// Gives each toggle and heading its face, and each hotkey field grey smoothing while the dialog is dark, in fonts made
+/// from the dialog's font as it is now, and frees the fonts these replace. Windows hands every control the dialog's
+/// font again after a DPI change, so this runs then too.
 fn apply_faces(window: HWND, state: &State) {
     // SAFETY: the dialog is alive; WM_GETFONT takes no arguments.
     let dialog_font = unsafe { SendMessageW(window, WM_GETFONT, None, None) }.0;
@@ -881,22 +886,14 @@ fn apply_faces(window: HWND, state: &State) {
     let Some(base) = font_description(dialog_font) else {
         return;
     };
-    let toggles = state.faces.iter().filter_map(|&(id, face)| {
-        // SAFETY: the dialog is alive; a missing id only makes the call fail.
-        let control = unsafe { GetDlgItem(Some(window), i32::from(id)) }.ok()?;
-        Some((control, Some(face_description(base, face))))
-    });
-    // Coloured ClearType edges would come out in other colours once a dark hotkey field is turned light on dark.
     let dark = state.dark.get();
     let controls = state.controls.borrow();
-    let hotkeys = controls
-        .iter()
-        .filter(|&&(_, kind)| kind == ItemKind::HotKey)
-        .map(|&(control, _)| (control, dark.then(|| grey_smoothed(base))));
     let mut made = Vec::new();
-    for (control, description) in toggles.chain(hotkeys) {
-        let font = match description {
-            Some(description) => {
+    for &(control, kind) in controls.iter() {
+        let font = match font_for(kind, base, dark) {
+            FontChoice::Leave => continue,
+            FontChoice::Dialog => dialog_font,
+            FontChoice::Made(description) => {
                 // SAFETY: the description is a live local the call copies.
                 let font = unsafe { CreateFontIndirectW(&raw const description) };
                 if font.is_invalid() {
@@ -905,7 +902,6 @@ fn apply_faces(window: HWND, state: &State) {
                 made.push(font);
                 font
             }
-            None => dialog_font,
         };
         // SAFETY: the control is alive; a font made here is freed only after it is replaced here or the dialog is gone.
         unsafe {
@@ -920,6 +916,44 @@ fn apply_faces(window: HWND, state: &State) {
     for old in state.face_fonts.replace(made) {
         delete_font(old);
     }
+}
+
+/// The font a control draws in.
+enum FontChoice {
+    /// As Windows set it.
+    Leave,
+    /// The dialog's own.
+    Dialog,
+    /// One made from this description.
+    Made(LOGFONTW),
+}
+
+/// The font a control of `kind` draws in, made from `base`, the dialog's.
+fn font_for(kind: ItemKind, base: LOGFONTW, dark: bool) -> FontChoice {
+    match kind {
+        ItemKind::Toggle(face) => FontChoice::Made(face_description(base, face)),
+        ItemKind::Heading => FontChoice::Made(heading(base)),
+        // Coloured ClearType edges would come out in other colours once a dark hotkey field is turned light on dark.
+        ItemKind::HotKey if dark => FontChoice::Made(grey_smoothed(base)),
+        ItemKind::HotKey => FontChoice::Dialog,
+        ItemKind::Label
+        | ItemKind::GroupBox
+        | ItemKind::CheckBox
+        | ItemKind::Edit
+        | ItemKind::NumberEdit
+        | ItemKind::Button
+        | ItemKind::DefaultButton
+        | ItemKind::DropDownList
+        | ItemKind::Swatch
+        | ItemKind::Spin { .. } => FontChoice::Leave,
+    }
+}
+
+/// `base` a third bigger and bold.
+const fn heading(mut base: LOGFONTW) -> LOGFONTW {
+    base.lfHeight = base.lfHeight / 3 * 4;
+    base.lfWeight = FW_BOLD.0.cast_signed();
+    base
 }
 
 /// `base` smoothed in shades of grey rather than with the coloured edges of `ClearType`.

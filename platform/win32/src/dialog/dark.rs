@@ -157,7 +157,7 @@ const fn dark_theme(kind: ItemKind) -> Option<PCWSTR> {
         ItemKind::Button | ItemKind::DefaultButton | ItemKind::Toggle(_) | ItemKind::Spin { .. } => Some(EXPLORER),
         ItemKind::CheckBox | ItemKind::GroupBox => Some(w!("DarkMode_DarkTheme")),
         ItemKind::Edit | ItemKind::NumberEdit | ItemKind::DropDownList => Some(w!("DarkMode_CFD")),
-        ItemKind::Label | ItemKind::Swatch | ItemKind::HotKey => None,
+        ItemKind::Label | ItemKind::Heading | ItemKind::Swatch | ItemKind::HotKey => None,
     }
 }
 

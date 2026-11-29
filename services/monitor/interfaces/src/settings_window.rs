@@ -43,6 +43,7 @@ const RUN_AS_ADMINISTRATOR: u16 = 307;
 const INTERVAL: u16 = 221;
 const PROBLEM: u16 = 400;
 const THEME: u16 = 500;
+const ABOUT: u16 = 501;
 /// The moon in Windows' symbol font.
 const MOON: &str = "\u{E708}";
 const DARK_TIP: &str = "Dark theme for this window";
@@ -160,6 +161,8 @@ pub(crate) enum WindowOutcome {
     InstallPawnio,
     /// The window now has this look, which the user chose for it.
     Theme(Theme),
+    /// About…: open the About window.
+    About,
 }
 
 /// The open settings window; dropping it closes the window.
@@ -305,6 +308,7 @@ impl SettingsWindow {
             (CANCEL, DialogChange::Clicked) => return WindowOutcome::Cancelled(self.editor.original().clone()),
             (INSTALL_DRIVER, DialogChange::Clicked) => return WindowOutcome::InstallPawnio,
             (THEME, DialogChange::Clicked) => return self.choose_theme(),
+            (ABOUT, DialogChange::Clicked) => return WindowOutcome::About,
             (SHOW_HIDE_KEYS | LOCK_UNLOCK_KEYS, DialogChange::Edited) => self.edited_shortcut(control),
             (FONT_FAMILY, DialogChange::Selected) => self.choose_family(),
             (FONT_SIZE, DialogChange::Edited) => self.editor.set_size(&self.dialog.text(control)),
@@ -330,6 +334,15 @@ impl SettingsWindow {
 
     pub(crate) fn bring_to_front(&self) {
         self.dialog.bring_to_front();
+    }
+
+    /// Greys the window while the About window stands in front of it, or makes it usable again.
+    pub(crate) fn set_usable(&self, on: bool) {
+        self.dialog.set_usable(on);
+    }
+
+    pub(crate) fn is_dark(&self) -> bool {
+        self.dialog.is_dark()
     }
 
     /// Where the window is now, so it opens there next time; `None` when Windows cannot say.
@@ -589,12 +602,19 @@ pub(crate) fn settings_template() -> DialogTemplate {
     items.extend(general_items());
     let cancel_left = INSIDE_RIGHT - BUTTON_WIDTH;
     let ok_left = cancel_left - BUTTON_WIDTH - 4;
+    let problem_left = INSIDE_LEFT + BUTTON_WIDTH + 6;
+    items.push(item(
+        ABOUT,
+        ItemKind::Button,
+        "About\u{2026}",
+        (INSIDE_LEFT, BUTTONS_TOP, BUTTON_WIDTH, BUTTON_HEIGHT),
+    ));
     // Beside the buttons, two lines tall: a row of its own would stand empty whenever nothing is wrong.
     items.push(item(
         PROBLEM,
         ItemKind::Label,
         "",
-        (INSIDE_LEFT, BUTTONS_TOP - 1, ok_left - 6 - INSIDE_LEFT, 16),
+        (problem_left, BUTTONS_TOP - 1, ok_left - 6 - problem_left, 16),
     ));
     items.push(item(
         OK,

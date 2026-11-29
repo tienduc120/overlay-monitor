@@ -1,7 +1,7 @@
 //! The UI thread's plumbing: the hidden message window that tray callbacks and wake-ups arrive at, the loop that turns
 //! them into [`UiEvent`]s, and where other windows report what the user did.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ptr;
 use std::rc::Rc;
@@ -82,8 +82,8 @@ pub(crate) struct Queue {
     taskbar_created: u32,
     /// Runs once when the session ends, before the process may be killed.
     session_end: RefCell<Option<Box<dyn Fn()>>>,
-    /// The open modeless dialog, whose keys the loop offers to `IsDialogMessageW` first.
-    dialog: Cell<Option<HWND>>,
+    /// The open modeless dialogs, oldest first; the loop offers keys to `IsDialogMessageW` for the newest.
+    dialogs: RefCell<Vec<HWND>>,
 }
 
 impl Queue {
@@ -95,8 +95,17 @@ impl Queue {
         self.events.borrow_mut().pop_front()
     }
 
-    pub(crate) fn set_dialog(&self, dialog: Option<HWND>) {
-        self.dialog.set(dialog);
+    pub(crate) fn add_dialog(&self, dialog: HWND) {
+        self.dialogs.borrow_mut().push(dialog);
+    }
+
+    /// Forgets a closed dialog, so the one opened before it has the keys again.
+    pub(crate) fn remove_dialog(&self, dialog: HWND) {
+        self.dialogs.borrow_mut().retain(|&open| open != dialog);
+    }
+
+    fn newest_dialog(&self) -> Option<HWND> {
+        self.dialogs.borrow().last().copied()
     }
 }
 
@@ -145,7 +154,7 @@ impl MessageWindow {
             events: RefCell::new(VecDeque::new()),
             taskbar_created: taskbar_created_message(),
             session_end: RefCell::new(None),
-            dialog: Cell::new(None),
+            dialogs: RefCell::new(Vec::new()),
         });
         // SAFETY: the window is ours. The pointer stays valid while the window exists: `Drop` destroys the window
         // before `queue` is freed. Until it is stored, the procedure finds 0 and leaves the state alone.
@@ -235,7 +244,7 @@ pub fn run_message_loop(window: &MessageWindow, handler: &mut dyn FnMut(UiEvent)
         if got.0 <= 0 {
             return;
         }
-        if let Some(dialog) = window.queue.dialog.get() {
+        if let Some(dialog) = window.queue.newest_dialog() {
             // SAFETY: the dialog is alive while the queue holds it, and `message` was just filled in.
             if unsafe { IsDialogMessageW(dialog, &raw const message) }.as_bool() {
                 continue;

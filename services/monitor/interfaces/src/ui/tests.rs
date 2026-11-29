@@ -20,8 +20,8 @@ use platform_win32::ui::{Flow, MessageWindow, UiEvent};
 use crate::{OverlayView, hotkey_keys};
 
 use super::{
-    Action, AdminEntry, COPY_DIAGNOSTICS, ErrorLog, LOCK_HOTKEY, SETTINGS, SHOW_HIDE_HOTKEY, Ui, UiParts, UiState,
-    frames_stalled, menu_items, readings_or_silence, restore_focus_after,
+    ABOUT, Action, AdminEntry, COPY_DIAGNOSTICS, ErrorLog, LOCK_HOTKEY, SETTINGS, SHOW_HIDE_HOTKEY, Ui, UiParts,
+    UiState, frames_stalled, menu_items, readings_or_silence, restore_focus_after,
 };
 
 const SIGN_IN: TaskPlan = TaskPlan {
@@ -97,6 +97,7 @@ fn the_menu_offers_settings() {
             (6, "Run as administrator", false),
             (4, "Settings\u{2026}", false),
             (5, "Copy diagnostics", false),
+            (7, "About\u{2026}", false),
             (2, "Exit", false)
         ]
     );
@@ -466,6 +467,7 @@ fn the_menu_shows_every_check() {
             (6, "Run as administrator", true),
             (4, "Settings\u{2026}", false),
             (5, "Copy diagnostics", false),
+            (7, "About\u{2026}", false),
             (2, "Exit", false)
         ]
     );
@@ -1337,4 +1339,47 @@ fn exiting_with_the_settings_window_open_keeps_its_place_but_not_its_previews() 
             .map(|saved| (saved.settings_window.clone(), saved.update_interval)),
         Some((place, original.update_interval))
     );
+}
+
+#[test]
+fn about_from_the_menu_opens_its_window_and_keeps_the_focus_there() {
+    let mut rig = rig(settings_with_rare_shortcuts(true), MemoryStore::empty());
+
+    let actions = rig.ui.state.on_command(ABOUT);
+    rig.ui.apply(&rig.window, actions.clone());
+
+    assert_eq!(actions, vec![Action::OpenAbout]);
+    assert!(!restore_focus_after(Some(ABOUT)));
+    assert!(rig.ui.about_window.is_some());
+}
+
+#[test]
+fn about_greys_the_settings_window_until_it_closes() {
+    let mut rig = rig(settings_with_rare_shortcuts(true), MemoryStore::empty());
+    open_settings(&mut rig);
+    let actions = rig.ui.state.on_command(ABOUT);
+    rig.ui.apply(&rig.window, actions);
+    let while_open = dialog(&rig.ui).is_usable();
+
+    // OK, which both windows have: the About window takes it.
+    user_did(&mut rig, 1, DialogChange::Clicked);
+
+    assert!(!while_open, "the settings window is greyed behind About");
+    assert!(rig.ui.about_window.is_none(), "About closed");
+    assert!(rig.ui.settings_window.is_some(), "the settings window stays open");
+    assert!(dialog(&rig.ui).is_usable());
+}
+
+#[test]
+fn about_opens_in_the_settings_windows_look() {
+    let settings = Settings {
+        settings_theme: Some(Theme::Dark),
+        ..settings_with_rare_shortcuts(true)
+    };
+    let mut rig = rig(settings, MemoryStore::empty());
+
+    rig.ui.apply(&rig.window, vec![Action::OpenAbout]);
+
+    let about = rig.ui.about_window.as_ref().unwrap();
+    assert_eq!(about.dialog().is_dark(), platform_win32::dialog::can_be_dark());
 }

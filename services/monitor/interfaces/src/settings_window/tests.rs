@@ -59,7 +59,7 @@ fn every_control_id_appears_once() {
     ids.dedup();
 
     assert_eq!(ids.len(), count, "an id is used twice");
-    let mut expected: Vec<u16> = vec![1, 2, 220, 221, 400, 500];
+    let mut expected: Vec<u16> = vec![1, 2, 220, 221, 400, 500, 501];
     expected.extend([101, 102, 103, 105, 106, 108, 109, 111, 112, 113]);
     expected.extend(201..=204);
     expected.extend(301..=307);
@@ -929,4 +929,23 @@ fn closing_the_window_frees_it_and_trims_the_working_set() {
     let opened = open(&window);
 
     close_settings_window(opened).unwrap();
+}
+
+#[test]
+fn the_about_button_sits_at_the_bottom_left_and_asks_for_the_about_window() {
+    let template = settings_template();
+    let find = |id: u16| control(&template, id)[0];
+    let (about, problem, ok) = (find(501), find(400), find(1));
+    let window = MessageWindow::create().unwrap();
+    let mut opened = open(&window);
+
+    let outcome = opened.on_event(501, DialogChange::Clicked);
+
+    assert_eq!((about.kind, about.text.as_str()), (ItemKind::Button, "About\u{2026}"));
+    assert_eq!(about.y, ok.y, "on the row of OK and Cancel");
+    assert!(
+        about.x + about.width < problem.x,
+        "the problem line sits between About and OK"
+    );
+    assert_eq!(outcome, WindowOutcome::About);
 }

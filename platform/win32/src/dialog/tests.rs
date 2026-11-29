@@ -1099,3 +1099,87 @@ fn a_dark_hotkey_field_draws_its_text_with_grey_smoothing() {
     assert_ne!(light, ANTIALIASED_QUALITY);
     assert_eq!(light_again, light);
 }
+
+#[test]
+fn the_newest_dialog_takes_the_keys_and_gives_them_back_when_it_closes() {
+    let window = MessageWindow::create().unwrap();
+    let first = open_with(&window);
+    let second = open_with(&window);
+    drop(second);
+    // SAFETY: the dialog is live.
+    let edit = unsafe { GetDlgItem(Some(first.window), i32::from(EDIT)) }.unwrap();
+    // SAFETY: the control is live; the message is a key press.
+    unsafe { PostMessageW(Some(edit), WM_KEYDOWN, WPARAM(usize::from(VK_ESCAPE.0)), LPARAM(0)) }.unwrap();
+    // A timer ends the loop if Escape never arrives, so a failure is a red test and not a hang.
+    window.set_tick(Duration::from_millis(1500)).unwrap();
+
+    let seen = loop_events(&window, |event| matches!(event, UiEvent::Dialog { .. } | UiEvent::Tick));
+
+    assert_eq!(
+        seen,
+        [UiEvent::Dialog {
+            control: CANCEL,
+            change: DialogChange::Clicked
+        }],
+        "the first dialog has the keys again"
+    );
+}
+
+#[test]
+fn a_dialog_can_be_greyed_while_another_is_in_front_of_it() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = open_with(&window);
+
+    dialog.set_usable(false);
+    let greyed = dialog.is_usable();
+    dialog.set_usable(true);
+
+    assert_eq!((greyed, dialog.is_usable()), (false, true));
+}
+
+#[test]
+fn a_heading_is_a_label_in_a_bigger_bold_font() {
+    let window = MessageWindow::create().unwrap();
+    let template = DialogTemplate {
+        title: "Test".to_owned(),
+        width: 120,
+        height: 40,
+        items: vec![
+            item(HEADING, ItemKind::Heading, "Name", 4),
+            item(OK, ItemKind::DefaultButton, "OK", 20),
+        ],
+    };
+
+    let dialog = Dialog::open(&window, &template).unwrap();
+
+    let (heading, ok) = (dialog.font_of(HEADING).unwrap(), dialog.font_of(OK).unwrap());
+    assert_eq!(heading.lfWeight, 700);
+    assert!(
+        heading.lfHeight.abs() > ok.lfHeight.abs(),
+        "{} against {}",
+        heading.lfHeight,
+        ok.lfHeight
+    );
+    assert_eq!(dialog.text(HEADING), "Name");
+}
+
+const HEADING: u16 = 40;
+
+#[test]
+fn a_label_shows_an_ampersand_as_written() {
+    let template = DialogTemplate {
+        title: "Test".to_owned(),
+        width: 120,
+        height: 40,
+        items: vec![
+            item(0xFFFF, ItemKind::Label, "FPS & Temp", 4),
+            item(HEADING, ItemKind::Heading, "FPS & Temp", 16),
+        ],
+    };
+
+    let items = decode_items(&encode_template(&template), 2);
+
+    for decoded in &items {
+        assert_ne!(decoded.style & 0x80, 0, "SS_NOPREFIX on {}", decoded.id);
+    }
+}

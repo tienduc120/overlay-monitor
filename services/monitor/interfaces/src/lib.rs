@@ -1,6 +1,7 @@
 //! Delivery for the monitor: the overlay window drawing the [`monitor_application::Sampler`]'s frames in the chosen
 //! style.
 
+mod about_window;
 mod overlay_view;
 mod settings_editor;
 mod settings_window;

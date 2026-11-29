@@ -41,6 +41,7 @@ pub(super) fn line_up(dialog: HWND, controls: &[(HWND, ItemKind)]) {
             }
             ItemKind::Edit | ItemKind::NumberEdit | ItemKind::HotKey => centre_text(control),
             ItemKind::Label
+            | ItemKind::Heading
             | ItemKind::GroupBox
             | ItemKind::CheckBox
             | ItemKind::Button

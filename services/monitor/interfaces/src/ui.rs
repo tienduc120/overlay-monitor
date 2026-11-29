@@ -8,7 +8,7 @@ use monitor_application::{
     StartedAs, StartupTask, SystemInfo, SystemSettings, blank_frame, diagnostics_report, overlay_style,
 };
 use platform_win32::Win32Error;
-use platform_win32::dialog::DialogChange;
+use platform_win32::dialog::{DialogChange, can_be_dark};
 use platform_win32::foreground::ForegroundWindow;
 use platform_win32::menu::{MenuItem, show_popup_menu};
 use platform_win32::shell::open_url;
@@ -16,9 +16,11 @@ use platform_win32::tray::TrayIcon;
 use platform_win32::ui::{Flow, MessageWindow, UiEvent};
 
 use crate::OverlayView;
+use crate::about_window::{AboutOutcome, AboutWindow, about_outcome};
 use crate::settings_editor::ShortcutSlot;
 use crate::settings_window::{
-    PAWNIO_URL, SettingsWindow, WindowOutcome, close_settings_window, keep_live_view_state, windows_app_theme,
+    PAWNIO_URL, SettingsWindow, WindowOutcome, close_settings_window, keep_live_view_state, opens_dark,
+    windows_app_theme,
 };
 use crate::shortcuts::ShortcutTaken;
 use crate::shortcuts::{LOCK_HOTKEY, SHOW_HIDE_HOTKEY, Shortcuts};
@@ -29,6 +31,7 @@ const LOCK: u16 = 3;
 const SETTINGS: u16 = 4;
 const COPY_DIAGNOSTICS: u16 = 5;
 const RUN_AS_ADMINISTRATOR: u16 = 6;
+const ABOUT: u16 = 7;
 /// A sampler busy in a slow read still answers within this; a longer wait would freeze the menu.
 const REPORT_WAIT: Duration = Duration::from_secs(2);
 /// One healthy sample may wait 500 ms for each of two hardware locks, longer than three intervals of 0.25 s.
@@ -67,6 +70,8 @@ pub enum Action {
     CopyDiagnostics,
     /// Turn Run as administrator on or off, as the menu entry does.
     ToggleAdministrator,
+    /// Open the About window, or bring the open one to the front.
+    OpenAbout,
     Exit,
 }
 
@@ -92,6 +97,7 @@ impl UiState {
             SETTINGS => vec![Action::OpenSettings],
             COPY_DIAGNOSTICS => vec![Action::CopyDiagnostics],
             RUN_AS_ADMINISTRATOR => vec![Action::ToggleAdministrator],
+            ABOUT => vec![Action::OpenAbout],
             EXIT => vec![Action::Exit],
             _ => Vec::new(),
         }
@@ -139,6 +145,7 @@ pub fn menu_items(state: &UiState, admin: AdminEntry) -> Vec<MenuItem> {
         },
         entry(SETTINGS, "Settings\u{2026}", false),
         entry(COPY_DIAGNOSTICS, "Copy diagnostics", false),
+        entry(ABOUT, "About\u{2026}", false),
         entry(EXIT, "Exit", false),
     ]
 }
@@ -155,9 +162,9 @@ pub(crate) fn readings_or_silence(answer: Result<Vec<ReadingReport>, RecvTimeout
 }
 
 /// Whether the window that was in front before the menu opened gets the focus back, given what was chosen (`None`
-/// when the menu was dismissed). Settings… keeps it, for the settings window it opens in front.
+/// when the menu was dismissed). Settings… and About… keep it, for the window each opens in front.
 pub fn restore_focus_after(command: Option<u16>) -> bool {
-    command != Some(SETTINGS)
+    !matches!(command, Some(SETTINGS | ABOUT))
 }
 
 /// Whether more than three update intervals and `STALL_GRACE` passed since the last frame, so the numbers on screen
@@ -267,6 +274,7 @@ pub struct Ui {
     system: Box<dyn SystemInfo>,
     clipboard: Clipboard,
     settings_window: Option<SettingsWindow>,
+    about_window: Option<AboutWindow>,
 }
 
 impl Ui {
@@ -331,6 +339,7 @@ impl Ui {
             system,
             clipboard,
             settings_window: None,
+            about_window: None,
         };
         if lock_dropped {
             ui.save_settings();
@@ -356,7 +365,12 @@ impl Ui {
             self.take_frames();
         }
         if let UiEvent::Dialog { control, change } = event {
-            self.on_settings_event(window, control, change);
+            // The settings window is greyed while About is open, so an event then is About's.
+            if self.about_window.is_some() {
+                self.on_about_event(control, change);
+            } else {
+                self.on_settings_event(window, control, change);
+            }
             return if self.hand_off { Flow::Exit } else { Flow::Continue };
         }
         let actions = self.state.on_event(event);
@@ -386,6 +400,7 @@ impl Ui {
             Action::CopyDiagnostics => self.copy_diagnostics(window),
             Action::ShowMenu { x, y } => return self.choose_from_menu(window, x, y),
             Action::ToggleAdministrator => return self.toggle_administrator(),
+            Action::OpenAbout => self.open_about(window),
             Action::Exit => {
                 self.remember_settings_window();
                 return Flow::Exit;
@@ -454,6 +469,52 @@ impl Ui {
         let report = diagnostics_report(&self.system.facts(), &readings);
         if let Err(error) = (self.clipboard)(window, &report) {
             tracing::warn!(?error, "the diagnostics could not be copied to the clipboard");
+        }
+    }
+
+    /// Opens the About window in the settings window's look, in front of it and greying it, or brings the open About
+    /// window to the front.
+    fn open_about(&mut self, window: &MessageWindow) {
+        if let Some(open) = &self.about_window {
+            open.bring_to_front();
+            return;
+        }
+        let dark = self.settings_window.as_ref().map_or_else(
+            || opens_dark(self.settings.settings_theme, windows_app_theme(), can_be_dark()),
+            SettingsWindow::is_dark,
+        );
+        match AboutWindow::open(window, dark) {
+            Ok(opened) => {
+                if let Some(settings) = &self.settings_window {
+                    settings.set_usable(false);
+                }
+                self.about_window = Some(opened);
+            }
+            Err(error) => tracing::warn!(?error, "the About window could not be opened"),
+        }
+    }
+
+    fn on_about_event(&mut self, control: u16, change: DialogChange) {
+        if self.about_window.is_none() {
+            return;
+        }
+        match about_outcome(control, change) {
+            AboutOutcome::Nothing => {}
+            AboutOutcome::Close => self.close_about(),
+            AboutOutcome::Open(url) => {
+                if let Err(error) = open_url(url) {
+                    tracing::warn!(?error, url, "a page of the About window could not be opened");
+                }
+            }
+        }
+    }
+
+    /// Closes the About window and gives the settings window, if open, back to the user.
+    fn close_about(&mut self) {
+        self.about_window = None;
+        if let Some(settings) = &self.settings_window {
+            settings.set_usable(true);
+            settings.bring_to_front();
         }
     }
 
@@ -533,6 +594,7 @@ impl Ui {
                 self.settings.settings_theme = Some(theme);
                 self.save_settings();
             }
+            WindowOutcome::About => self.open_about(window),
         }
     }
 
