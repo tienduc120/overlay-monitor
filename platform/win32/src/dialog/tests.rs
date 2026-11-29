@@ -1,17 +1,18 @@
 use std::ptr;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{COLORREF, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    COLOR_WINDOWFRAME, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetObjectW, GetPixel,
-    GetSysColor, HGDIOBJ, LOGBRUSH, PatBlt, ReleaseDC, SelectObject, WHITENESS,
+    COLOR_WINDOWFRAME, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW, DeleteDC, DeleteObject, GetDC,
+    GetObjectW, GetPixel, GetSysColor, GetTextMetricsW, HGDIOBJ, LOGBRUSH, MapWindowPoints, PatBlt, ReleaseDC,
+    SelectObject, TEXTMETRICW, WHITENESS,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_ESCAPE, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, GetClientRect, GetDlgItem, GetWindowRect, PRF_CLIENT, PRF_ERASEBKGND, PostMessageW, SWP_NOSIZE,
-    SWP_NOZORDER, SendMessageW, SetWindowPos, WM_CLOSE, WM_COMMAND, WM_CTLCOLORDLG, WM_DPICHANGED, WM_GETFONT,
-    WM_KEYDOWN, WM_PRINTCLIENT, WM_SETFONT,
+    BN_CLICKED, CB_SETITEMHEIGHT, GetClientRect, GetDlgItem, GetWindowRect, PRF_CLIENT, PRF_ERASEBKGND, PostMessageW,
+    SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_CLOSE, WM_COMMAND, WM_CTLCOLORDLG, WM_DPICHANGED,
+    WM_GETFONT, WM_KEYDOWN, WM_PRINTCLIENT, WM_SETFONT,
 };
 
 use super::dark::is_light;
@@ -768,4 +769,171 @@ fn a_dialog_whose_saved_monitor_is_gone_opens_where_windows_centres_it() {
 
     assert!(centred.is_some());
     assert_eq!(fallen_back, centred);
+}
+
+const FIELD_CHOICE: u16 = 60;
+const FIELD_EDIT: u16 = 61;
+const FIELD_KEYS: u16 = 62;
+
+/// A drop-down list and two fields on one row, as the settings window's font row has them.
+fn field_row_template() -> DialogTemplate {
+    let at = |id: u16, kind: ItemKind, x: i16, height: i16| DialogItem {
+        id,
+        kind,
+        text: String::new(),
+        x,
+        y: 5,
+        width: 60,
+        height,
+    };
+    DialogTemplate {
+        title: "Test".to_owned(),
+        width: 220,
+        height: 40,
+        items: vec![
+            at(FIELD_CHOICE, ItemKind::DropDownList, 4, 80),
+            at(FIELD_EDIT, ItemKind::Edit, 70, 12),
+            at(FIELD_KEYS, ItemKind::HotKey, 140, 12),
+        ],
+    }
+}
+
+/// Control `id`'s outer rectangle, in screen pixels.
+fn outer_rect(dialog: &Dialog, id: u16) -> RECT {
+    let mut rect = RECT::default();
+    // SAFETY: the dialog and control are live; `rect` is a live local.
+    unsafe {
+        let control = GetDlgItem(Some(dialog.window), i32::from(id)).unwrap();
+        GetWindowRect(control, &raw mut rect).unwrap();
+    }
+    rect
+}
+
+/// The space above and below control `id`'s text area, in pixels.
+fn gaps_around_text(dialog: &Dialog, id: u16) -> (i32, i32) {
+    let outer = outer_rect(dialog, id);
+    // SAFETY: the dialog and control are live; the rectangle and point are live locals.
+    unsafe {
+        let control = GetDlgItem(Some(dialog.window), i32::from(id)).unwrap();
+        let mut client = RECT::default();
+        GetClientRect(control, &raw mut client).unwrap();
+        let mut origin = [POINT::default()];
+        MapWindowPoints(Some(control), None, &mut origin);
+        let top = origin[0].y - outer.top;
+        (top, outer.bottom - (origin[0].y + client.bottom))
+    }
+}
+
+#[test]
+fn a_drop_down_list_closes_to_the_height_of_the_fields_beside_it() {
+    let window = MessageWindow::create().unwrap();
+
+    let dialog = Dialog::open(&window, &field_row_template()).unwrap();
+
+    let (choice, edit) = (outer_rect(&dialog, FIELD_CHOICE), outer_rect(&dialog, FIELD_EDIT));
+    assert_eq!(
+        (choice.top, choice.bottom),
+        (edit.top, edit.bottom),
+        "one row, one height"
+    );
+}
+
+/// A field's text is drawn at the top of its text area, so the line sits in the middle only when that area is one
+/// line tall, with as much room above it as below.
+fn assert_text_in_the_middle(dialog: &Dialog, id: u16) {
+    let (above, below) = gaps_around_text(dialog, id);
+    let line = line_height(dialog, id);
+    let outer = outer_rect(dialog, id);
+    let text_area = outer.bottom - outer.top - above - below;
+    assert_eq!(text_area, line, "field {id}: the text area is one line tall");
+    assert!(
+        (above - below).abs() <= 1,
+        "field {id}: {above} px above the text, {below} px below"
+    );
+}
+
+/// How tall a line of text is in control `id`'s font, in pixels.
+fn line_height(dialog: &Dialog, id: u16) -> i32 {
+    // SAFETY: the dialog and control are live; the device context is the control's, released at once, with its font
+    // put back first.
+    unsafe {
+        let control = GetDlgItem(Some(dialog.window), i32::from(id)).unwrap();
+        let font = SendMessageW(control, WM_GETFONT, None, None).0;
+        let dc = GetDC(Some(control));
+        let before = SelectObject(dc, HGDIOBJ(ptr::with_exposed_provenance_mut(font.cast_unsigned())));
+        let mut metrics = TEXTMETRICW::default();
+        GetTextMetricsW(dc, &raw mut metrics).unwrap();
+        SelectObject(dc, before);
+        ReleaseDC(Some(control), dc);
+        metrics.tmHeight
+    }
+}
+
+#[test]
+fn a_fields_text_line_sits_in_the_middle_of_its_box() {
+    let window = MessageWindow::create().unwrap();
+
+    let dialog = Dialog::open(&window, &field_row_template()).unwrap();
+
+    assert_text_in_the_middle(&dialog, FIELD_EDIT);
+    assert_text_in_the_middle(&dialog, FIELD_KEYS);
+}
+
+#[test]
+fn a_fields_text_stays_in_the_middle_in_a_new_font() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = Dialog::open(&window, &field_row_template()).unwrap();
+    let mut smaller = dialog.font_of(FIELD_EDIT).unwrap();
+    smaller.lfHeight = smaller.lfHeight * 2 / 3;
+
+    // SAFETY: the description is a live local; the control is live; the font outlives the dialog, deleted at the end.
+    let font = unsafe { CreateFontIndirectW(&raw const smaller) };
+    // SAFETY: as above.
+    unsafe {
+        let control = GetDlgItem(Some(dialog.window), i32::from(FIELD_EDIT)).unwrap();
+        SendMessageW(
+            control,
+            WM_SETFONT,
+            Some(WPARAM(font.0.expose_provenance())),
+            Some(LPARAM(1)),
+        );
+    }
+
+    assert_text_in_the_middle(&dialog, FIELD_EDIT);
+    drop(dialog);
+    // SAFETY: the font was made above and its control is gone.
+    unsafe { DeleteObject(font.into()) }.unwrap();
+}
+
+#[test]
+fn a_drop_down_list_closes_to_the_fields_height_again_after_a_dpi_change() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = Dialog::open(&window, &field_row_template()).unwrap();
+    // SAFETY: the dialog and control are live; the arguments are the closed box's id (-1) and a height in pixels.
+    unsafe {
+        let control = GetDlgItem(Some(dialog.window), i32::from(FIELD_CHOICE)).unwrap();
+        SendMessageW(control, CB_SETITEMHEIGHT, Some(WPARAM(usize::MAX)), Some(LPARAM(6)));
+    }
+
+    pretend_dpi_change(&window, &dialog);
+
+    let (choice, edit) = (outer_rect(&dialog, FIELD_CHOICE), outer_rect(&dialog, FIELD_EDIT));
+    assert_eq!((choice.top, choice.bottom), (edit.top, edit.bottom));
+}
+
+#[test]
+fn a_drop_down_list_keeps_the_fields_height_through_a_theme_change() {
+    // At the monitor's own scale: at 100 % Windows' own height happens to be the field's.
+    crate::dpi::enable_per_monitor_awareness().ok();
+    let window = MessageWindow::create().unwrap();
+    let dialog = Dialog::open(&window, &field_row_template()).unwrap();
+
+    dialog.set_dark(true);
+    let dark = (outer_rect(&dialog, FIELD_CHOICE), outer_rect(&dialog, FIELD_EDIT));
+    dialog.set_dark(false);
+    let light = (outer_rect(&dialog, FIELD_CHOICE), outer_rect(&dialog, FIELD_EDIT));
+
+    for (choice, edit) in [dark, light] {
+        assert_eq!((choice.top, choice.bottom), (edit.top, edit.bottom));
+    }
 }

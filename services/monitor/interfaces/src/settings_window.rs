@@ -684,7 +684,7 @@ fn style_items() -> Vec<DialogItem> {
     const POINTS_LEFT: i16 = SIZE_LEFT + SIZE_WIDTH + 4;
     const BOLD_LEFT: i16 = POINTS_LEFT + 14;
     /// Square on screen: a dialog unit is narrower than it is tall.
-    const FACE_BUTTON: (i16, i16) = (15, 14);
+    const FACE_BUTTON: (i16, i16) = (15, 12);
     const ITALIC_LEFT: i16 = BOLD_LEFT + FACE_BUTTON.0 + 2;
     let rows: [i16; 4] = [16, 34, 52, 70].map(|offset| STYLE_TOP + offset);
     let [font, text, outline, background] = rows;
@@ -702,7 +702,7 @@ fn style_items() -> Vec<DialogItem> {
             FONT_FAMILY,
             ItemKind::DropDownList,
             "",
-            (VALUE_LEFT, font, FAMILY_WIDTH, 140),
+            (VALUE_LEFT, font + 1, FAMILY_WIDTH, 140),
         ),
         label("Size", (SIZE_WORD_LEFT, font + 3, 18, 8)),
         item(
@@ -725,20 +725,20 @@ fn style_items() -> Vec<DialogItem> {
             BOLD,
             ItemKind::Toggle(Face::Bold),
             "B",
-            (BOLD_LEFT, font, FACE_BUTTON.0, FACE_BUTTON.1),
+            (BOLD_LEFT, font + 1, FACE_BUTTON.0, FACE_BUTTON.1),
         ),
         item(
             ITALIC,
             ItemKind::Toggle(Face::Italic),
             "I",
-            (ITALIC_LEFT, font, FACE_BUTTON.0, FACE_BUTTON.1),
+            (ITALIC_LEFT, font + 1, FACE_BUTTON.0, FACE_BUTTON.1),
         ),
         // The window's own look, in its top-right corner.
         item(
             THEME,
             ItemKind::Toggle(Face::Symbols),
             MOON,
-            (INSIDE_RIGHT - FACE_BUTTON.0, font, FACE_BUTTON.0, FACE_BUTTON.1),
+            (INSIDE_RIGHT - FACE_BUTTON.0, font + 1, FACE_BUTTON.0, FACE_BUTTON.1),
         ),
         label("Text:", (INSIDE_LEFT, text + 3, 46, 8)),
         swatch(103, text),

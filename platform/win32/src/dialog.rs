@@ -384,6 +384,7 @@ impl Dialog {
             icons.apply(self.window);
         }
         self.state.controls.replace(children_with_kinds(self.window, template));
+        field::line_up(self.window, &self.state.controls.borrow());
         apply_faces(self.window, &self.state);
         for item in template.items.iter().filter(|item| item.kind == ItemKind::HotKey) {
             self.limit_hotkey_field(item.id);
@@ -743,6 +744,8 @@ impl Dialog {
             &self.state.dark_brushes,
             on,
         );
+        // A new theme makes a drop-down list take its height from the font again.
+        field::line_up(self.window, &self.state.controls.borrow());
     }
 
     pub fn is_dark(&self) -> bool {
@@ -1065,6 +1068,7 @@ unsafe extern "system" fn dialog_procedure(window: HWND, message: u32, wparam: W
             0
         }
         AFTER_DPI_CHANGE => {
+            field::line_up(window, &state.controls.borrow());
             apply_faces(window, state);
             move_tip_places(window, state);
             1
@@ -1147,5 +1151,6 @@ fn draw_swatch(state: &State, item: &DRAWITEMSTRUCT) {
 }
 
 mod dark;
+mod field;
 #[cfg(test)]
 mod tests;

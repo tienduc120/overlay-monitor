@@ -743,6 +743,22 @@ fn the_style_section_has_no_change_buttons() {
 }
 
 #[test]
+fn the_font_row_lines_up_and_its_buttons_are_square_on_screen() {
+    let template = settings_template();
+    let find = |id: u16| control(&template, id)[0];
+
+    let tops: Vec<i16> = [101, 102, 111, 112, 113, 500].map(|id| find(id).y).to_vec();
+    assert!(tops.iter().all(|&top| top == tops[0]), "one top for the row: {tops:?}");
+    for id in [102, 111, 112, 113, 500] {
+        assert_eq!(find(id).height, 12, "control {id} is a field's height");
+    }
+    // A dialog unit is about 2 pixels wide and 2.5 tall in Segoe UI, so 15 by 12 units is square.
+    for id in [112, 113, 500] {
+        assert_eq!((find(id).width, find(id).height), (15, 12), "control {id}");
+    }
+}
+
+#[test]
 fn the_theme_button_is_a_moon_at_the_top_right() {
     let template = settings_template();
     let find = |id: u16| control(&template, id)[0];
