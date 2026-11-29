@@ -7,7 +7,7 @@ use monitor_application::{
     APP_NAME, Elevation, Field, Line, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings, WindowPlace,
 };
 use platform_win32::Win32Error;
-use platform_win32::dialog::{DECORATIVE_ID, Dialog, DialogChange, DialogItem, DialogTemplate, ItemKind};
+use platform_win32::dialog::{DECORATIVE_ID, Dialog, DialogChange, DialogItem, DialogTemplate, Face, ItemKind};
 use platform_win32::memory::trim_working_set;
 use platform_win32::placement::MonitorPlacement;
 use platform_win32::text::installed_font_families;
@@ -622,7 +622,9 @@ fn style_items() -> Vec<DialogItem> {
     const SIZE_WIDTH: i16 = 30;
     const POINTS_LEFT: i16 = SIZE_LEFT + SIZE_WIDTH + 4;
     const BOLD_LEFT: i16 = POINTS_LEFT + 14;
-    const ITALIC_LEFT: i16 = BOLD_LEFT + 34;
+    /// Square on screen: a dialog unit is narrower than it is tall.
+    const FACE_BUTTON: (i16, i16) = (15, 14);
+    const ITALIC_LEFT: i16 = BOLD_LEFT + FACE_BUTTON.0 + 2;
     let rows: [i16; 4] = [16, 34, 52, 70].map(|offset| STYLE_TOP + offset);
     let [font, text, outline, background] = rows;
     let swatch = |id: u16, top: i16| item(id, ItemKind::Swatch, "", (VALUE_LEFT, top + 1, SWATCH.0, SWATCH.1));
@@ -658,8 +660,18 @@ fn style_items() -> Vec<DialogItem> {
             (SIZE_LEFT, font + 1, SIZE_WIDTH, 12),
         ),
         label("pt", (POINTS_LEFT, font + 3, 12, 8)),
-        item(BOLD, ItemKind::CheckBox, "Bold", (BOLD_LEFT, font + 1, 32, 10)),
-        item(ITALIC, ItemKind::CheckBox, "Italic", (ITALIC_LEFT, font + 1, 34, 10)),
+        item(
+            BOLD,
+            ItemKind::Toggle(Face::Bold),
+            "B",
+            (BOLD_LEFT, font, FACE_BUTTON.0, FACE_BUTTON.1),
+        ),
+        item(
+            ITALIC,
+            ItemKind::Toggle(Face::Italic),
+            "I",
+            (ITALIC_LEFT, font, FACE_BUTTON.0, FACE_BUTTON.1),
+        ),
         label("Text:", (INSIDE_LEFT, text + 3, 46, 8)),
         swatch(103, text),
         label("Outline:", (INSIDE_LEFT, outline + 3, 46, 8)),

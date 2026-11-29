@@ -10,8 +10,9 @@ use std::sync::Once;
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    COLOR_WINDOWFRAME, CreateSolidBrush, DeleteObject, DrawFocusRect, FillRect, FrameRect, GetSysColorBrush, HBRUSH,
-    HGDIOBJ, InvalidateRect, MONITOR_DEFAULTTONEAREST, MonitorFromWindow,
+    COLOR_WINDOWFRAME, CreateFontIndirectW, CreateSolidBrush, DeleteObject, DrawFocusRect, FW_BOLD, FillRect,
+    FrameRect, GetObjectW, GetSysColorBrush, HBRUSH, HFONT, HGDIOBJ, InvalidateRect, LOGFONTW,
+    MONITOR_DEFAULTTONEAREST, MonitorFromWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
@@ -25,13 +26,14 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
 use windows::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_GROUPBOX, BS_OWNERDRAW, BS_PUSHBUTTON,
-    CB_ADDSTRING, CB_ERR, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
+    BS_PUSHLIKE, CB_ADDSTRING, CB_ERR, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
     CreateDialogIndirectParamW, DS_CENTER, DS_MODALFRAME, DS_SETFONT, DestroyWindow, EN_CHANGE, ES_AUTOHSCROLL,
     ES_NUMBER, GWLP_USERDATA, GetDlgCtrlID, GetDlgItem, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, IDC_HAND, IsIconic, LoadCursorW, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-    SendMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-    WINDOW_LONG_PTR_INDEX, WM_CLOSE, WM_COMMAND, WM_DRAWITEM, WM_INITDIALOG, WM_SETCURSOR, WS_BORDER, WS_CAPTION,
-    WS_CHILD, WS_EX_APPWINDOW, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    GetWindowTextW, IDC_HAND, IsIconic, LoadCursorW, PostMessageW, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE,
+    SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+    ShowWindow, WINDOW_LONG_PTR_INDEX, WM_APP, WM_CLOSE, WM_COMMAND, WM_DPICHANGED, WM_DRAWITEM, WM_GETFONT,
+    WM_INITDIALOG, WM_SETCURSOR, WM_SETFONT, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_POPUP, WS_SYSMENU,
+    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::PCWSTR;
 
@@ -75,6 +77,15 @@ pub enum ItemKind {
         min: i16,
         max: i16,
     },
+    /// A button that stays pressed while it is on, read and set like a check box, its text in `Face`.
+    Toggle(Face),
+}
+
+/// The typeface of a toggle's text, made from the dialog's own font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Face {
+    Bold,
+    Italic,
 }
 
 /// One control of the dialog; the position and size are in dialog units.
@@ -115,6 +126,8 @@ const CANCEL_ID: u16 = 2;
 /// `DWLP_MSGRESULT`: where a dialog procedure leaves the answer to a message it handled, since its return value only
 /// says it was handled.
 const MESSAGE_RESULT: WINDOW_LONG_PTR_INDEX = WINDOW_LONG_PTR_INDEX(0);
+/// Posted to the dialog when its DPI changes, to arrive once Windows has rescaled it.
+const AFTER_DPI_CHANGE: u32 = WM_APP + 1;
 const FONT_POINTS: u16 = 9;
 const FONT_FAMILY: &str = "Segoe UI";
 
@@ -130,6 +143,10 @@ fn item_class_and_style(kind: ItemKind) -> (Class, u32) {
         ItemKind::Label => (Class::Atom(CLASS_STATIC), child),
         ItemKind::GroupBox => (Class::Atom(CLASS_BUTTON), child | BS_GROUPBOX as u32),
         ItemKind::CheckBox => (Class::Atom(CLASS_BUTTON), input | BS_AUTOCHECKBOX as u32),
+        ItemKind::Toggle(_) => (
+            Class::Atom(CLASS_BUTTON),
+            input | BS_AUTOCHECKBOX as u32 | BS_PUSHLIKE as u32,
+        ),
         ItemKind::Edit => (Class::Atom(CLASS_EDIT), input | WS_BORDER.0 | ES_AUTOHSCROLL as u32),
         ItemKind::NumberEdit => (
             Class::Atom(CLASS_EDIT),
@@ -228,6 +245,10 @@ struct State {
     quiet: Cell<bool>,
     /// The swatches' colours (as `COLORREF` values) and the brushes that paint them.
     swatches: RefCell<HashMap<u16, (u32, HBRUSH)>>,
+    /// Each toggle and the face of its text.
+    faces: Vec<(u16, Face)>,
+    /// The fonts the toggles draw in now, freed once replaced or once the window is gone.
+    face_fonts: RefCell<Vec<HFONT>>,
 }
 
 /// An open modeless dialog; dropping it destroys the window.
@@ -290,6 +311,17 @@ impl Dialog {
             sink: owner.sink(),
             quiet: Cell::new(false),
             swatches: RefCell::new(HashMap::new()),
+            faces: template
+                .items
+                .iter()
+                .filter_map(|item| {
+                    let ItemKind::Toggle(face) = item.kind else {
+                        return None;
+                    };
+                    Some((item.id, face))
+                })
+                .collect(),
+            face_fonts: RefCell::new(Vec::new()),
         });
         // SAFETY: no name asks for this executable's own module.
         let instance = unsafe { GetModuleHandleW(None) }?;
@@ -316,6 +348,7 @@ impl Dialog {
         if let Some(icons) = WindowIcons::of_this_exe(unsafe { GetDpiForWindow(window) }) {
             icons.apply(window);
         }
+        apply_faces(window, &dialog.state);
         for item in template.items.iter().filter(|item| item.kind == ItemKind::HotKey) {
             dialog.limit_hotkey_field(item.id);
         }
@@ -589,6 +622,15 @@ impl Dialog {
         }
     }
 
+    /// The font a control draws its text in.
+    #[cfg(test)]
+    fn font_of(&self, id: u16) -> Option<LOGFONTW> {
+        let control = self.control(id)?;
+        // SAFETY: the control is alive; WM_GETFONT takes no arguments.
+        let font = unsafe { SendMessageW(control, WM_GETFONT, None, None) }.0;
+        font_description(HFONT(ptr::with_exposed_provenance_mut(font.cast_unsigned())))
+    }
+
     pub fn is_enabled(&self, id: u16) -> bool {
         // SAFETY: the control is alive.
         self.control(id)
@@ -628,6 +670,15 @@ pub const fn rgb_from_colorref(colorref: u32) -> u32 {
     swap_red_and_blue(colorref)
 }
 
+/// What `font` is: its family, height, weight, and slant; `None` when Windows cannot say.
+fn font_description(font: HFONT) -> Option<LOGFONTW> {
+    let mut description = LOGFONTW::default();
+    let size = i32::try_from(size_of::<LOGFONTW>()).unwrap_or(0);
+    // SAFETY: `description` is a live local of the size passed; a handle that is no font only makes the call fail.
+    let written = unsafe { GetObjectW(HGDIOBJ(font.0), size, Some(ptr::from_mut(&mut description).cast())) };
+    (written == size).then_some(description)
+}
+
 fn delete_brush(brush: HBRUSH) {
     // SAFETY: the brush was created here and is deleted once; a failure leaks only the brush.
     unsafe { DeleteObject(HGDIOBJ(brush.0)) }.as_bool();
@@ -642,7 +693,64 @@ impl Drop for Dialog {
         for (_, (_, brush)) in self.state.swatches.borrow_mut().drain() {
             delete_brush(brush);
         }
+        for font in self.state.face_fonts.borrow_mut().drain(..) {
+            delete_font(font);
+        }
     }
+}
+
+/// Gives each toggle its face, made from the dialog's font as it is now, and frees the fonts these replace. Windows
+/// hands every control the dialog's font again after a DPI change, so this runs then too.
+fn apply_faces(window: HWND, state: &State) {
+    if state.faces.is_empty() {
+        return;
+    }
+    // SAFETY: the dialog is alive; WM_GETFONT takes no arguments.
+    let font = unsafe { SendMessageW(window, WM_GETFONT, None, None) }.0;
+    let Some(base) = font_description(HFONT(ptr::with_exposed_provenance_mut(font.cast_unsigned()))) else {
+        return;
+    };
+    let made: Vec<HFONT> = state
+        .faces
+        .iter()
+        .filter_map(|&(id, face)| {
+            // SAFETY: the dialog is alive; a missing id only makes the call fail.
+            let control = unsafe { GetDlgItem(Some(window), i32::from(id)) }.ok()?;
+            let description = face_description(base, face);
+            // SAFETY: the description is a live local the call copies.
+            let font = unsafe { CreateFontIndirectW(&raw const description) };
+            if font.is_invalid() {
+                return None;
+            }
+            // SAFETY: the control is alive; the font is freed only after it is replaced here or the dialog is gone.
+            unsafe {
+                SendMessageW(
+                    control,
+                    WM_SETFONT,
+                    Some(WPARAM(font.0.expose_provenance())),
+                    Some(LPARAM(1)),
+                )
+            };
+            Some(font)
+        })
+        .collect();
+    for old in state.face_fonts.replace(made) {
+        delete_font(old);
+    }
+}
+
+/// `base`, the dialog's font, in `face`.
+fn face_description(mut base: LOGFONTW, face: Face) -> LOGFONTW {
+    match face {
+        Face::Bold => base.lfWeight = FW_BOLD.0.cast_signed(),
+        Face::Italic => base.lfItalic = 1,
+    }
+    base
+}
+
+fn delete_font(font: HFONT) {
+    // SAFETY: the font was created here, no control draws in it any more, and it is deleted once; a failure leaks it.
+    unsafe { DeleteObject(HGDIOBJ(font.0)) }.as_bool();
 }
 
 /// Turns the user's actions on the dialog into events; everything else is left to the default dialog handling.
@@ -683,6 +791,16 @@ unsafe extern "system" fn dialog_procedure(window: HWND, message: u32, wparam: W
             })
         }
         WM_SETCURSOR => isize::from(hand_over_swatch(state, window, wparam)),
+        WM_DPICHANGED => {
+            // Windows rescales the dialog and resets every control's font once this returns, so the faces follow.
+            // SAFETY: the window is alive; the message carries nothing.
+            unsafe { PostMessageW(Some(window), AFTER_DPI_CHANGE, WPARAM(0), LPARAM(0)) }.ok();
+            0
+        }
+        AFTER_DPI_CHANGE => {
+            apply_faces(window, state);
+            1
+        }
         _ => 0,
     }
 }

@@ -4,7 +4,7 @@ use monitor_application::{
     Elevation, Field, Line, LineSettings, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings,
     WindowPlace,
 };
-use platform_win32::dialog::{DECORATIVE_ID, DialogChange, ItemKind};
+use platform_win32::dialog::{DECORATIVE_ID, DialogChange, Face, ItemKind};
 use platform_win32::text::installed_font_families;
 use platform_win32::ui::{MessageWindow, pump_messages_for};
 
@@ -692,10 +692,24 @@ fn the_style_section_has_no_change_buttons() {
     assert_eq!(kind(101), ItemKind::DropDownList);
     assert_eq!(kind(102), ItemKind::NumberEdit);
     assert_eq!(kind(111), ItemKind::Spin { min: 6, max: 72 });
-    assert_eq!((kind(112), kind(113)), (ItemKind::CheckBox, ItemKind::CheckBox));
     for swatch in [103, 105, 108] {
         assert_eq!(kind(swatch), ItemKind::Swatch, "the swatch itself opens its picker");
     }
+}
+
+#[test]
+fn bold_and_italic_are_b_and_i_buttons_in_their_own_faces() {
+    let template = settings_template();
+    let find = |id: u16| control(&template, id)[0];
+    let (bold, italic) = (find(112), find(113));
+
+    assert_eq!((bold.kind, bold.text.as_str()), (ItemKind::Toggle(Face::Bold), "B"));
+    assert_eq!(
+        (italic.kind, italic.text.as_str()),
+        (ItemKind::Toggle(Face::Italic), "I")
+    );
+    assert_eq!(bold.y, italic.y, "side by side");
+    assert!(bold.x + bold.width < italic.x, "B, then I");
 }
 
 #[test]

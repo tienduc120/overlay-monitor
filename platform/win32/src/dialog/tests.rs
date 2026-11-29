@@ -1,13 +1,17 @@
+use std::ptr;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_ESCAPE, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, GetDlgItem, PostMessageW, SendMessageW, WM_CLOSE, WM_COMMAND, WM_KEYDOWN,
+    BN_CLICKED, GetDlgItem, GetWindowRect, PostMessageW, SendMessageW, WM_CLOSE, WM_COMMAND, WM_DPICHANGED, WM_GETFONT,
+    WM_KEYDOWN, WM_SETFONT,
 };
 
 use super::{
-    Dialog, DialogChange, DialogItem, DialogTemplate, ItemKind, colorref_from_rgb, encode_template, rgb_from_colorref,
+    Dialog, DialogChange, DialogItem, DialogTemplate, Face, ItemKind, colorref_from_rgb, encode_template,
+    rgb_from_colorref,
 };
 use crate::hotkey::HotkeyKeys;
 use crate::placement::{MonitorPlacement, monitors};
@@ -460,6 +464,86 @@ fn a_click_on_a_swatch_reaches_the_loop() {
             UiEvent::Wake
         ]
     );
+}
+
+const BOLD: u16 = 30;
+const ITALIC: u16 = 31;
+
+fn toggle_template() -> DialogTemplate {
+    DialogTemplate {
+        title: "Test".to_owned(),
+        width: 200,
+        height: 60,
+        items: vec![
+            item(BOLD, ItemKind::Toggle(Face::Bold), "B", 4),
+            item(ITALIC, ItemKind::Toggle(Face::Italic), "I", 20),
+            item(OK, ItemKind::DefaultButton, "OK", 40),
+        ],
+    }
+}
+
+#[test]
+fn a_toggle_is_a_push_like_check_box_the_keyboard_reaches() {
+    let bytes = encode_template(&toggle_template());
+
+    let items = decode_items(&bytes, 3);
+
+    let bold = items.iter().find(|decoded| decoded.id == BOLD).unwrap();
+    assert_eq!(bold.class, Class::Atom(0x0080), "a button");
+    assert_eq!(bold.style & 0xF, 0x3, "BS_AUTOCHECKBOX");
+    assert_ne!(bold.style & 0x1000, 0, "BS_PUSHLIKE");
+    assert_ne!(bold.style & 0x0001_0000, 0, "WS_TABSTOP");
+    assert_eq!(bold.text, "B");
+}
+
+#[test]
+fn a_toggle_reads_and_sets_like_a_check_box_and_wears_its_face() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = Dialog::open(&window, &toggle_template()).unwrap();
+
+    dialog.set_checked(BOLD, true);
+
+    assert!(dialog.is_checked(BOLD) && !dialog.is_checked(ITALIC));
+    let (bold, italic, ok) = (
+        dialog.font_of(BOLD).unwrap(),
+        dialog.font_of(ITALIC).unwrap(),
+        dialog.font_of(OK).unwrap(),
+    );
+    assert_eq!((bold.lfWeight, bold.lfItalic), (700, 0), "B is bold");
+    assert_eq!(italic.lfItalic, 1, "I is italic");
+    assert!(italic.lfWeight < 700, "I is not bold");
+    assert_eq!(
+        (bold.lfHeight, bold.lfFaceName),
+        (ok.lfHeight, ok.lfFaceName),
+        "the dialog's own font and size"
+    );
+}
+
+#[test]
+fn a_toggle_gets_its_face_back_after_windows_resets_the_fonts_for_a_new_dpi() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = Dialog::open(&window, &toggle_template()).unwrap();
+    // SAFETY: the dialog and its control are live; the messages are a font query, a font change, and the DPI change
+    // Windows sends when the dialog moves to a monitor of another scale, with the window's own rectangle.
+    unsafe {
+        let control = GetDlgItem(Some(dialog.window), i32::from(BOLD)).unwrap();
+        let font = SendMessageW(dialog.window, WM_GETFONT, None, None).0.cast_unsigned();
+        SendMessageW(control, WM_SETFONT, Some(WPARAM(font)), Some(LPARAM(0)));
+        let mut rect = RECT::default();
+        GetWindowRect(dialog.window, &raw mut rect).unwrap();
+        let dpi = usize::try_from(GetDpiForWindow(dialog.window)).unwrap();
+        SendMessageW(
+            dialog.window,
+            WM_DPICHANGED,
+            Some(WPARAM(dpi | (dpi << 16))),
+            Some(LPARAM(ptr::from_ref(&rect).expose_provenance().cast_signed())),
+        );
+    }
+    // A timer comes only once the messages posted before it are handled.
+    window.set_tick(Duration::from_millis(50)).unwrap();
+    loop_events(&window, |event| event == UiEvent::Tick);
+
+    assert_eq!(dialog.font_of(BOLD).unwrap().lfWeight, 700);
 }
 
 #[test]
