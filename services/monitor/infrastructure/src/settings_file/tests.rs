@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use monitor_application::{
     Field, Line, LineSettings, LoadSettingsError, Settings, SettingsStore, ShortcutKeys, StyleSettings, SystemSettings,
-    WindowPlace, load_settings,
+    Theme, WindowPlace, load_settings,
 };
 use monitor_domain::MemoryKind;
 
@@ -113,7 +113,40 @@ fn customised() -> Settings {
         x: 300,
         y: 120,
     });
+    settings.settings_theme = Some(Theme::Dark);
     settings
+}
+
+#[test]
+fn a_chosen_look_is_saved_by_name_and_read_back() {
+    let scratch = Scratch::new("theme");
+    let store = TomlSettingsStore::new(scratch.file());
+
+    store
+        .save(&Settings {
+            settings_theme: Some(Theme::Light),
+            ..Settings::default()
+        })
+        .expect("save");
+    let text = fs::read_to_string(scratch.file()).expect("read");
+
+    assert!(text.contains("settings_theme = \"light\""), "{text}");
+    assert_eq!(
+        load_settings(&store, MemoryKind::Ddr5).settings_theme,
+        Some(Theme::Light)
+    );
+}
+
+#[test]
+fn a_look_the_app_does_not_know_follows_windows() {
+    assert_eq!(
+        loaded("settings_theme = \"blue\"\n", "theme-unknown").settings_theme,
+        None
+    );
+    assert_eq!(
+        loaded("settings_theme = \"Dark\"\n", "theme-capital").settings_theme,
+        Some(Theme::Dark)
+    );
 }
 
 #[test]
@@ -236,6 +269,10 @@ fn the_default_file_reads_as_documented() {
     assert!(!text.contains("gpu ="), "{text}");
     assert!(!text.contains("[position]"), "{text}");
     assert!(!text.contains("[settings_window]"), "{text}");
+    assert!(
+        !text.contains("settings_theme"),
+        "following Windows writes nothing: {text}"
+    );
 }
 
 #[test]

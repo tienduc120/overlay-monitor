@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use monitor_application::testing::{FakeDriverStatus, FakeStartupTask, FakeSystemInfo, MemoryStore};
 use monitor_application::{
     Elevation, OverlayFrame, PawnIoStatus, ReadingReport, SamplerControl, Settings, ShortcutKeys, StartedAs,
-    SystemFacts, SystemSettings, TaskPlan, WindowPlace, overlay_style,
+    SystemFacts, SystemSettings, TaskPlan, Theme, WindowPlace, overlay_style,
 };
 use platform_win32::dialog::{Dialog, DialogChange};
 use platform_win32::hotkey::{Hotkey, HotkeyError};
@@ -1276,6 +1276,21 @@ fn cancel_remembers_where_the_settings_window_was_too() {
         rig.store.saved().last().map(|saved| saved.settings_window.clone()),
         Some(place)
     );
+}
+
+#[test]
+fn a_theme_chosen_in_the_settings_window_is_saved_at_once_and_kept_through_ok() {
+    let mut rig = rig(settings_with_rare_shortcuts(true), MemoryStore::empty());
+    open_settings(&mut rig);
+    dialog(&rig.ui).set_checked(500, true);
+
+    user_did(&mut rig, 500, DialogChange::Clicked);
+    let at_once = rig.store.saved().last().map(|saved| saved.settings_theme);
+    user_did(&mut rig, 1, DialogChange::Clicked);
+    let after_ok = rig.store.saved().last().map(|saved| saved.settings_theme);
+
+    assert_eq!(at_once, Some(Some(Theme::Dark)));
+    assert_eq!(after_ok, Some(Some(Theme::Dark)));
 }
 
 #[test]

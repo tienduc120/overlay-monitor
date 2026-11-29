@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use monitor_application::{
     Field, Line, LineSettings, LoadSettingsError, SaveSettingsError, Settings, SettingsStore, ShortcutKeys,
-    StyleSettings, SystemSettings, WindowPlace, line_fields,
+    StyleSettings, SystemSettings, Theme, WindowPlace, line_fields,
 };
 use monitor_domain::Rgb;
 use serde::{Deserialize, Serialize};
@@ -100,6 +100,9 @@ struct SettingsFile {
     locked: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     gpu: Option<String>,
+    /// The settings window's look, "light" or "dark"; left out, it follows Windows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings_theme: Option<String>,
     style: StyleFile,
     lines: LinesFile,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -326,6 +329,7 @@ impl SettingsFile {
             lines: lines_of(&self.lines, &defaults.lines),
             position: self.position.and_then(position_of),
             settings_window: self.settings_window.and_then(position_of),
+            settings_theme: self.settings_theme.as_deref().and_then(theme_of),
         }
     }
 
@@ -364,8 +368,23 @@ impl SettingsFile {
             lines,
             position: settings.position.as_ref().map(place_file),
             settings_window: settings.settings_window.as_ref().map(place_file),
+            settings_theme: settings.settings_theme.map(|theme| theme_name(theme).to_owned()),
         }
     }
+}
+
+const fn theme_name(theme: Theme) -> &'static str {
+    match theme {
+        Theme::Light => "light",
+        Theme::Dark => "dark",
+    }
+}
+
+/// The look a name in the file means, in any letters; a name the app does not know follows Windows.
+fn theme_of(name: &str) -> Option<Theme> {
+    [Theme::Light, Theme::Dark]
+        .into_iter()
+        .find(|&theme| name.trim().eq_ignore_ascii_case(theme_name(theme)))
 }
 
 /// `path` with `suffix` added to its file name.

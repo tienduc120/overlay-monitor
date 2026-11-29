@@ -4,13 +4,17 @@
 use std::time::Duration;
 
 use monitor_application::{
-    APP_NAME, Elevation, Field, Line, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings, WindowPlace,
+    APP_NAME, Elevation, Field, Line, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings, Theme,
+    WindowPlace,
 };
 use platform_win32::Win32Error;
-use platform_win32::dialog::{DECORATIVE_ID, Dialog, DialogChange, DialogItem, DialogTemplate, Face, ItemKind};
+use platform_win32::dialog::{
+    DECORATIVE_ID, Dialog, DialogChange, DialogItem, DialogTemplate, Face, ItemKind, can_be_dark,
+};
 use platform_win32::memory::trim_working_set;
 use platform_win32::placement::MonitorPlacement;
 use platform_win32::text::installed_font_families;
+use platform_win32::theme::apps_use_dark_theme;
 use platform_win32::ui::MessageWindow;
 
 use crate::settings_editor::{Change, Colour, SettingsEditor, ShortcutSlot};
@@ -38,6 +42,11 @@ const SHOW_TRAY_ICON: u16 = 306;
 const RUN_AS_ADMINISTRATOR: u16 = 307;
 const INTERVAL: u16 = 221;
 const PROBLEM: u16 = 400;
+const THEME: u16 = 500;
+/// The moon in Windows' symbol font.
+const MOON: &str = "\u{E708}";
+const DARK_TIP: &str = "Dark theme for this window";
+const NO_DARK_TIP: &str = "This Windows cannot draw this window dark.";
 /// `PawnIO`'s own page, where its installer is.
 pub(crate) const PAWNIO_URL: &str = "https://pawnio.eu/";
 const AUTOMATIC_GPU: &str = "Automatic (most video memory)";
@@ -149,6 +158,8 @@ pub(crate) enum WindowOutcome {
     Cancelled(Settings),
     /// Install…: open `PawnIO`'s page.
     InstallPawnio,
+    /// The window now has this look, which the user chose for it.
+    Theme(Theme),
 }
 
 /// The open settings window; dropping it closes the window.
@@ -176,14 +187,17 @@ impl SettingsWindow {
         gpu_names: &[String],
         pawnio: &PawnIoStatus,
         elevation: Elevation,
+        windows_theme: Theme,
     ) -> Result<Self, Win32Error> {
+        let can_be_dark = can_be_dark();
+        let dark = opens_dark(settings.settings_theme, windows_theme, can_be_dark);
         let place = settings.settings_window.as_ref().map(|place| MonitorPlacement {
             monitor: place.monitor.clone(),
             x: place.x,
             y: place.y,
         });
         let opened = Self {
-            dialog: Dialog::open_at(window, &settings_template(), place.as_ref())?,
+            dialog: Dialog::open_at(window, &settings_template(), place.as_ref(), dark)?,
             editor: SettingsEditor::new(settings.clone()),
             gpu_names: gpu_names.to_vec(),
             families: font_family_list(
@@ -195,6 +209,7 @@ impl SettingsWindow {
         };
         opened.fill(settings);
         opened.show_driver(pawnio);
+        opened.show_theme(can_be_dark);
         opened.dialog.set_tooltip(BOLD, "Bold");
         opened.dialog.set_tooltip(ITALIC, "Italic");
         if elevation == Elevation::Always {
@@ -262,6 +277,21 @@ impl SettingsWindow {
         self.dialog.set_enabled(RUN_AS_ADMINISTRATOR, chosen);
     }
 
+    /// The theme button: pressed while the window is dark, and greyed, saying why, where Windows cannot draw it dark.
+    fn show_theme(&self, can_be_dark: bool) {
+        self.dialog.set_checked(THEME, self.dialog.is_dark());
+        self.dialog.set_enabled(THEME, can_be_dark);
+        self.dialog
+            .set_tooltip(THEME, if can_be_dark { DARK_TIP } else { NO_DARK_TIP });
+    }
+
+    /// The theme button was pressed or released: the window turns dark or light at once.
+    fn choose_theme(&self) -> WindowOutcome {
+        let dark = self.dialog.is_checked(THEME);
+        self.dialog.set_dark(dark);
+        WindowOutcome::Theme(if dark { Theme::Dark } else { Theme::Light })
+    }
+
     fn show_driver(&self, status: &PawnIoStatus) {
         self.dialog
             .set_text(DRIVER_STATUS, &format!("Sensor driver (PawnIO): {}", status.describe()));
@@ -274,6 +304,7 @@ impl SettingsWindow {
             (OK, DialogChange::Clicked) => return self.finish(),
             (CANCEL, DialogChange::Clicked) => return WindowOutcome::Cancelled(self.editor.original().clone()),
             (INSTALL_DRIVER, DialogChange::Clicked) => return WindowOutcome::InstallPawnio,
+            (THEME, DialogChange::Clicked) => return self.choose_theme(),
             (SHOW_HIDE_KEYS | LOCK_UNLOCK_KEYS, DialogChange::Edited) => self.edited_shortcut(control),
             (FONT_FAMILY, DialogChange::Selected) => self.choose_family(),
             (FONT_SIZE, DialogChange::Edited) => self.editor.set_size(&self.dialog.text(control)),
@@ -445,6 +476,25 @@ const fn colour_of(style: &StyleSettings, which: Colour) -> u32 {
     }
 }
 
+/// The look Windows gives apps now, which the window takes until the user chooses one.
+pub(crate) fn windows_app_theme() -> Theme {
+    if apps_use_dark_theme() {
+        Theme::Dark
+    } else {
+        Theme::Light
+    }
+}
+
+/// Whether the window opens dark: as the user chose, or else as Windows shows apps, but never where Windows cannot draw
+/// every control dark.
+pub(crate) const fn opens_dark(chosen: Option<Theme>, windows: Theme, can_be_dark: bool) -> bool {
+    let theme = match chosen {
+        Some(theme) => theme,
+        None => windows,
+    };
+    can_be_dark && matches!(theme, Theme::Dark)
+}
+
 /// Whether the window offers the Install… button: `PawnIO` is missing, too old, or did not answer. When it is there
 /// but needs admin, installing again would not help.
 pub(crate) const fn offers_install(status: &PawnIoStatus) -> bool {
@@ -492,6 +542,7 @@ pub(crate) fn keep_live_view_state(edited: Settings, live: &Settings) -> Setting
         system: live.system,
         position: live.position.clone(),
         settings_window: live.settings_window.clone(),
+        settings_theme: live.settings_theme,
         ..edited
     }
 }
@@ -681,6 +732,13 @@ fn style_items() -> Vec<DialogItem> {
             ItemKind::Toggle(Face::Italic),
             "I",
             (ITALIC_LEFT, font, FACE_BUTTON.0, FACE_BUTTON.1),
+        ),
+        // The window's own look, in its top-right corner.
+        item(
+            THEME,
+            ItemKind::Toggle(Face::Symbols),
+            MOON,
+            (INSIDE_RIGHT - FACE_BUTTON.0, font, FACE_BUTTON.0, FACE_BUTTON.1),
         ),
         label("Text:", (INSIDE_LEFT, text + 3, 46, 8)),
         swatch(103, text),

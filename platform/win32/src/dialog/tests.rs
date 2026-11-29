@@ -637,6 +637,15 @@ fn a_dark_dialog_paints_its_background_dark_and_light_again() {
 }
 
 #[test]
+fn a_dialog_opened_dark_is_dark_from_the_start() {
+    let window = MessageWindow::create().unwrap();
+
+    let dialog = Dialog::open_at(&window, &template(), None, true).unwrap();
+
+    assert_eq!((dialog.is_dark(), background_colour(&dialog)), (true, 0x0020_2020));
+}
+
+#[test]
 fn a_dark_dialog_paints_its_hotkey_field_dark_and_light_again() {
     let window = MessageWindow::create().unwrap();
     let dialog = open_with(&window);
@@ -738,7 +747,7 @@ fn a_dialog_opens_at_a_saved_place_and_says_where_it_is() {
         y: 30,
     };
 
-    let dialog = Dialog::open_at(&window, &template(), Some(&place)).unwrap();
+    let dialog = Dialog::open_at(&window, &template(), Some(&place), false).unwrap();
 
     assert_eq!(dialog.placement(), Some(place));
 }
@@ -753,7 +762,9 @@ fn a_dialog_whose_saved_monitor_is_gone_opens_where_windows_centres_it() {
     };
 
     let centred = Dialog::open(&window, &template()).unwrap().placement();
-    let fallen_back = Dialog::open_at(&window, &template(), Some(&gone)).unwrap().placement();
+    let fallen_back = Dialog::open_at(&window, &template(), Some(&gone), false)
+        .unwrap()
+        .placement();
 
     assert!(centred.is_some());
     assert_eq!(fallen_back, centred);

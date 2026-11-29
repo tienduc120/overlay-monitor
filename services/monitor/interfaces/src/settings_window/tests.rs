@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use monitor_application::{
-    Elevation, Field, Line, LineSettings, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings,
+    Elevation, Field, Line, LineSettings, PawnIoStatus, Settings, ShortcutKeys, StyleSettings, SystemSettings, Theme,
     WindowPlace,
 };
-use platform_win32::dialog::{DECORATIVE_ID, DialogChange, Face, ItemKind};
+use platform_win32::dialog::{DECORATIVE_ID, DialogChange, Face, ItemKind, can_be_dark};
 use platform_win32::text::installed_font_families;
 use platform_win32::ui::{MessageWindow, pump_messages_for};
 
@@ -12,7 +12,7 @@ use crate::hotkey_keys;
 
 use super::{
     PAWNIO_URL, SettingsWindow, WindowOutcome, close_settings_window, font_family_list, keep_live_view_state,
-    offers_install, seconds_text, settings_template, size_text,
+    offers_install, opens_dark, seconds_text, settings_template, size_text,
 };
 
 fn gpu_names() -> Vec<String> {
@@ -25,12 +25,17 @@ fn family_names() -> Vec<String> {
 }
 
 fn open(window: &MessageWindow) -> SettingsWindow {
+    open_in(window, &Settings::default(), Elevation::Chosen)
+}
+
+fn open_in(window: &MessageWindow, settings: &Settings, elevation: Elevation) -> SettingsWindow {
     SettingsWindow::open(
         window,
-        &Settings::default(),
+        settings,
         &gpu_names(),
         &PawnIoStatus::NotInstalled,
-        Elevation::Chosen,
+        elevation,
+        Theme::Light,
     )
     .unwrap()
 }
@@ -54,7 +59,7 @@ fn every_control_id_appears_once() {
     ids.dedup();
 
     assert_eq!(ids.len(), count, "an id is used twice");
-    let mut expected: Vec<u16> = vec![1, 2, 220, 221, 400];
+    let mut expected: Vec<u16> = vec![1, 2, 220, 221, 400, 500];
     expected.extend([101, 102, 103, 105, 106, 108, 109, 111, 112, 113]);
     expected.extend(201..=204);
     expected.extend(301..=307);
@@ -172,6 +177,7 @@ fn a_saved_gpu_shows_as_its_choice_and_an_unknown_one_as_automatic() {
         &gpu_names(),
         &PawnIoStatus::NotInstalled,
         Elevation::Chosen,
+        Theme::Light,
     )
     .unwrap();
     let gone = SettingsWindow::open(
@@ -180,6 +186,7 @@ fn a_saved_gpu_shows_as_its_choice_and_an_unknown_one_as_automatic() {
         &gpu_names(),
         &PawnIoStatus::NotInstalled,
         Elevation::Chosen,
+        Theme::Light,
     )
     .unwrap();
 
@@ -311,6 +318,7 @@ fn the_live_view_state_wins_over_the_edited_copy() {
     let live = Settings {
         visible: false,
         locked: true,
+        settings_theme: Some(Theme::Dark),
         settings_window: Some(WindowPlace {
             monitor: r"\\.\DISPLAY1".to_owned(),
             x: 5,
@@ -395,6 +403,7 @@ fn opening_shows_the_drivers_status() {
         &gpu_names(),
         &PawnIoStatus::NotInstalled,
         Elevation::Chosen,
+        Theme::Light,
     )
     .unwrap();
 
@@ -415,6 +424,7 @@ fn opening_with_an_installed_driver_leaves_install_off() {
         &gpu_names(),
         &installed,
         Elevation::Chosen,
+        Theme::Light,
     )
     .unwrap();
 
@@ -469,6 +479,7 @@ fn opening_fills_the_shortcut_fields_and_the_start_box() {
         &gpu_names(),
         &PawnIoStatus::NotInstalled,
         Elevation::Chosen,
+        Theme::Light,
     )
     .unwrap();
 
@@ -565,6 +576,7 @@ fn a_build_that_always_asks_shows_the_admin_box_ticked_and_fixed() {
         &gpu_names(),
         &PawnIoStatus::NotInstalled,
         Elevation::Always,
+        Theme::Light,
     )
     .unwrap();
 
@@ -581,6 +593,7 @@ fn the_fixed_admin_box_says_why_in_a_tip_and_the_choosable_one_needs_none() {
         &gpu_names(),
         &PawnIoStatus::NotInstalled,
         Elevation::Always,
+        Theme::Light,
     )
     .unwrap();
     let tip = always.dialog.tooltip(307).unwrap();
@@ -654,6 +667,7 @@ fn an_uninstalled_saved_family_stays_selected_and_visible() {
         &gpu_names(),
         &PawnIoStatus::NotInstalled,
         Elevation::Chosen,
+        Theme::Light,
     )
     .unwrap();
 
@@ -726,6 +740,73 @@ fn the_style_section_has_no_change_buttons() {
     for swatch in [103, 105, 108] {
         assert_eq!(kind(swatch), ItemKind::Swatch, "the swatch itself opens its picker");
     }
+}
+
+#[test]
+fn the_theme_button_is_a_moon_at_the_top_right() {
+    let template = settings_template();
+    let find = |id: u16| control(&template, id)[0];
+    let (theme, bold, cancel) = (find(500), find(112), find(2));
+
+    assert_eq!(
+        (theme.kind, theme.text.as_str()),
+        (ItemKind::Toggle(Face::Symbols), "\u{E708}")
+    );
+    assert_eq!(theme.y, bold.y, "on the first row");
+    assert_eq!(
+        theme.x + theme.width,
+        cancel.x + cancel.width,
+        "right-aligned with Cancel"
+    );
+}
+
+#[test]
+fn the_window_opens_dark_as_chosen_or_else_as_windows_shows_apps() {
+    assert!(opens_dark(Some(Theme::Dark), Theme::Light, true));
+    assert!(!opens_dark(Some(Theme::Light), Theme::Dark, true));
+    assert!(opens_dark(None, Theme::Dark, true));
+    assert!(!opens_dark(None, Theme::Light, true));
+    assert!(
+        !opens_dark(Some(Theme::Dark), Theme::Dark, false),
+        "never dark where Windows cannot draw every control so"
+    );
+}
+
+#[test]
+fn opening_shows_the_look_on_the_window_and_on_its_button() {
+    let window = MessageWindow::create().unwrap();
+    let chosen = Settings {
+        settings_theme: Some(Theme::Dark),
+        ..Settings::default()
+    };
+
+    let opened = open_in(&window, &chosen, Elevation::Chosen);
+
+    let can = can_be_dark();
+    assert_eq!(
+        (
+            opened.dialog.is_dark(),
+            opened.dialog.is_checked(500),
+            opened.dialog.is_enabled(500)
+        ),
+        (can, can, can)
+    );
+    let tip = opened.dialog.tooltip(500).unwrap();
+    assert!(tip.contains(if can { "Dark" } else { "cannot" }), "{tip}");
+}
+
+#[test]
+fn clicking_the_theme_button_switches_the_window_and_reports_the_choice() {
+    let window = MessageWindow::create().unwrap();
+    let mut opened = open(&window);
+
+    opened.dialog.set_checked(500, true);
+    let dark = (opened.on_event(500, DialogChange::Clicked), opened.dialog.is_dark());
+    opened.dialog.set_checked(500, false);
+    let light = (opened.on_event(500, DialogChange::Clicked), opened.dialog.is_dark());
+
+    assert_eq!(dark, (WindowOutcome::Theme(Theme::Dark), true));
+    assert_eq!(light, (WindowOutcome::Theme(Theme::Light), false));
 }
 
 #[test]

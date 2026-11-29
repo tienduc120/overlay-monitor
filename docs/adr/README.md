@@ -27,5 +27,6 @@ One file per decision, numbered, never edited after acceptance (supersede it wit
 | [0021](0021-the-log-file.md) | The log file | accepted |
 | [0022](0022-a-lean-runtime.md) | A lean runtime | accepted |
 | [0023](0023-microsoft-store.md) | Releases through the Microsoft Store, with administrator by choice | accepted |
+| [0024](0024-a-dark-settings-window.md) | A dark settings window | accepted |
 
 Needs an ADR first: a new external dependency, a hosted service, the toolchain pin or a pinned tool moving, a change to a published contract, or a gate added, loosened, or removed.

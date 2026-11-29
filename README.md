@@ -13,7 +13,7 @@ A small always-on-top readout of FPS, CPU, GPU, and memory load and temperature,
 
 ## Use
 
-The overlay appears at the top-left. Drag it anywhere (it snaps to monitor edges and remembers its place); the settings window also opens where it was last closed. Right-click it, or the tray icon, for **Lock position**, **Run as administrator**, **Settings…**, **Copy diagnostics**, and **Exit**. **Settings → Start with Windows** starts it at sign-in with no prompt. **Show tray icon** (on by default) can hide the icon; the overlay's right-click menu and the shortcuts below still reach everything.
+The overlay appears at the top-left. Drag it anywhere (it snaps to monitor edges and remembers its place); the settings window also opens where it was last closed, light or dark as Windows shows apps until its moon button at the top right picks one. Right-click it, or the tray icon, for **Lock position**, **Run as administrator**, **Settings…**, **Copy diagnostics**, and **Exit**. **Settings → Start with Windows** starts it at sign-in with no prompt. **Show tray icon** (on by default) can hide the icon; the overlay's right-click menu and the shortcuts below still reach everything.
 
 | Shortcut | Does |
 | --- | --- |

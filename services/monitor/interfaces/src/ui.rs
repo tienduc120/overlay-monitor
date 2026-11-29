@@ -17,7 +17,9 @@ use platform_win32::ui::{Flow, MessageWindow, UiEvent};
 
 use crate::OverlayView;
 use crate::settings_editor::ShortcutSlot;
-use crate::settings_window::{PAWNIO_URL, SettingsWindow, WindowOutcome, close_settings_window, keep_live_view_state};
+use crate::settings_window::{
+    PAWNIO_URL, SettingsWindow, WindowOutcome, close_settings_window, keep_live_view_state, windows_app_theme,
+};
 use crate::shortcuts::ShortcutTaken;
 use crate::shortcuts::{LOCK_HOTKEY, SHOW_HIDE_HOTKEY, Shortcuts};
 
@@ -461,7 +463,14 @@ impl Ui {
             return;
         }
         let driver = self.driver.pawnio();
-        match SettingsWindow::open(window, &self.settings, &self.gpu_names, &driver, self.elevation) {
+        match SettingsWindow::open(
+            window,
+            &self.settings,
+            &self.gpu_names,
+            &driver,
+            self.elevation,
+            windows_app_theme(),
+        ) {
             Ok(opened) => {
                 // The shortcut fields can only capture a combination nobody holds, this app included.
                 self.shortcuts.suspend();
@@ -518,6 +527,11 @@ impl Ui {
                 if let Err(error) = open_url(PAWNIO_URL) {
                     tracing::warn!(?error, "the PawnIO page could not be opened");
                 }
+            }
+            WindowOutcome::Theme(theme) => {
+                // A look of the window, not an edit: kept at once, whether the window then ends with OK or Cancel.
+                self.settings.settings_theme = Some(theme);
+                self.save_settings();
             }
         }
     }

@@ -255,6 +255,15 @@ pub struct Settings {
     pub position: Option<WindowPlace>,
     /// Where the settings window was when it last closed; it opens there again.
     pub settings_window: Option<WindowPlace>,
+    /// The look the user chose for the settings window; `None` follows Windows' app mode.
+    pub settings_theme: Option<Theme>,
+}
+
+/// A window's look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Theme {
+    Light,
+    Dark,
 }
 
 /// An interval as the domain reads it; one too long for a `SignedDuration` is simply the longest allowed.
@@ -285,6 +294,7 @@ impl Settings {
             locked: false,
             position: None,
             settings_window: None,
+            settings_theme: None,
         }
     }
 

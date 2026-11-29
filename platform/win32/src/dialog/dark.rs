@@ -66,9 +66,10 @@ impl Drop for DarkBrushes {
 
 /// Whether Windows draws check boxes and group boxes dark with light text. Its dark theme has them only in recent
 /// Windows 11; elsewhere they would keep dark text on the dark background.
-pub(super) fn supported(window: HWND) -> bool {
-    // SAFETY: the window is alive and the class list is a static string; no match gives an invalid handle.
-    let theme = unsafe { OpenThemeData(Some(window), w!("DarkMode_DarkTheme::Button")) };
+pub(super) fn supported() -> bool {
+    // SAFETY: the class list is a static string, and no window is needed to read a theme; no match gives an invalid
+    // handle.
+    let theme = unsafe { OpenThemeData(None, w!("DarkMode_DarkTheme::Button")) };
     if theme.is_invalid() {
         return false;
     }

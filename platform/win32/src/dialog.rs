@@ -300,11 +300,11 @@ impl Dialog {
     /// # Errors
     /// The window could not be created.
     pub fn open(owner: &MessageWindow, template: &DialogTemplate) -> Result<Self, Win32Error> {
-        Self::open_at(owner, template, None)
+        Self::open_at(owner, template, None, false)
     }
 
-    /// Like [`Dialog::open`], but at `place` when its monitor is still there, the whole dialog kept on that monitor;
-    /// otherwise centred as `open` does.
+    /// Like [`Dialog::open`], but at `place` when its monitor is still there, the whole dialog kept on that monitor,
+    /// otherwise centred as `open` does; and drawn dark from the start when `dark`, so it never shows light first.
     ///
     /// # Errors
     /// The window could not be created.
@@ -312,6 +312,7 @@ impl Dialog {
         owner: &MessageWindow,
         template: &DialogTemplate,
         place: Option<&MonitorPlacement>,
+        dark: bool,
     ) -> Result<Self, Win32Error> {
         init_common_controls();
         // The template must be 4-byte aligned, which a `Vec<u8>` does not promise.
@@ -369,27 +370,35 @@ impl Dialog {
             custom_colours: Cell::new([COLORREF(0x00FF_FFFF); 16]),
         };
         dialog.queue.set_dialog(Some(window));
-        // SAFETY: the window is alive; an invalid one would give 0, and the icon then comes out at the default size.
-        if let Some(icons) = WindowIcons::of_this_exe(unsafe { GetDpiForWindow(window) }) {
-            icons.apply(window);
-        }
-        dialog.state.controls.replace(children_with_kinds(window, template));
-        apply_faces(window, &dialog.state);
-        for item in template.items.iter().filter(|item| item.kind == ItemKind::HotKey) {
-            dialog.limit_hotkey_field(item.id);
-        }
-        for (before, item) in template.items.iter().zip(template.items.iter().skip(1)) {
-            if let ItemKind::Spin { min, max } = item.kind {
-                dialog.attach_arrows(item.id, before.id, (i32::from(min), i32::from(max)));
-            }
-        }
-        if place.is_some() {
-            dialog.move_to(place);
-        }
+        dialog.prepare(template, place, dark);
         // SAFETY: the window is ours; the calls have no other preconditions.
         unsafe { ShowWindow(window, SW_SHOW) }.as_bool();
         dialog.bring_to_front();
         Ok(dialog)
+    }
+
+    /// Sets up the hidden dialog's icon, controls, place, and look, before it is first shown.
+    fn prepare(&self, template: &DialogTemplate, place: Option<&MonitorPlacement>, dark: bool) {
+        // SAFETY: the window is alive; an invalid one would give 0, and the icon then comes out at the default size.
+        if let Some(icons) = WindowIcons::of_this_exe(unsafe { GetDpiForWindow(self.window) }) {
+            icons.apply(self.window);
+        }
+        self.state.controls.replace(children_with_kinds(self.window, template));
+        apply_faces(self.window, &self.state);
+        for item in template.items.iter().filter(|item| item.kind == ItemKind::HotKey) {
+            self.limit_hotkey_field(item.id);
+        }
+        for (before, item) in template.items.iter().zip(template.items.iter().skip(1)) {
+            if let ItemKind::Spin { min, max } = item.kind {
+                self.attach_arrows(item.id, before.id, (i32::from(min), i32::from(max)));
+            }
+        }
+        if place.is_some() {
+            self.move_to(place);
+        }
+        if dark {
+            self.set_dark(true);
+        }
     }
 
     /// Moves the hidden dialog to `place` before it is shown, so it never appears centred first. A failure leaves it
@@ -740,11 +749,6 @@ impl Dialog {
         self.state.dark.get()
     }
 
-    /// Whether this Windows can draw the dialog dark with every control readable.
-    pub fn can_be_dark(&self) -> bool {
-        dark::supported(self.window)
-    }
-
     /// The dialog's tip window, made the first time a control asks for a tip; the dialog owns it, so it goes with it.
     fn tip_window(&self) -> Option<HWND> {
         if let Some(tips) = self.state.tips.get() {
@@ -898,6 +902,11 @@ fn apply_faces(window: HWND, state: &State) {
     for old in state.face_fonts.replace(made) {
         delete_font(old);
     }
+}
+
+/// Whether this Windows can draw a dialog dark with every control readable.
+pub fn can_be_dark() -> bool {
+    dark::supported()
 }
 
 /// The dialog's controls, each with the kind its template item gave it: Windows makes them in the template's order.

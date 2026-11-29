@@ -63,6 +63,10 @@ fn the_defaults_are_the_specs() {
     assert!(!s.locked);
     assert_eq!(s.position, None);
     assert_eq!(s.settings_window, None);
+    assert_eq!(
+        s.settings_theme, None,
+        "the settings window follows Windows until a theme is chosen"
+    );
 }
 
 #[test]
