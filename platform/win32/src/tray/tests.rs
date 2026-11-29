@@ -1,9 +1,12 @@
 use crate::icon::Icon;
+use crate::quiet::stay_on_visible_desktop;
 use crate::tray::TrayIcon;
 use crate::ui::MessageWindow;
 
 #[test]
 fn the_icon_can_be_added_added_again_and_removed() {
+    // The taskbar is on the visible desktop only.
+    stay_on_visible_desktop();
     let window = MessageWindow::create().unwrap();
 
     let image = Icon::stock().unwrap();
@@ -20,6 +23,7 @@ fn the_icon_can_be_added_added_again_and_removed() {
 
 #[test]
 fn a_removed_icon_is_gone_until_it_is_added_again() {
+    stay_on_visible_desktop();
     let window = MessageWindow::create().unwrap();
     let image = Icon::stock().unwrap();
     let icon = TrayIcon::create(&window, "Overlay Monitor test", &image);
@@ -36,6 +40,7 @@ fn a_removed_icon_is_gone_until_it_is_added_again() {
 
 #[test]
 fn a_tray_icon_made_before_the_shell_is_ready_is_added_later() {
+    stay_on_visible_desktop();
     let window = MessageWindow::create().unwrap();
     let image = Icon::stock().unwrap();
 

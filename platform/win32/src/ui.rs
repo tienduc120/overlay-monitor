@@ -114,6 +114,8 @@ impl MessageWindow {
     /// # Errors
     /// The window class or the window could not be created.
     pub fn create() -> Result<Self, Win32Error> {
+        #[cfg(any(test, feature = "quiet-windows"))]
+        crate::quiet::enter();
         let instance = register_class()?;
         // SAFETY: the class is registered; there is no parent, menu, or creation data, and the window is never shown.
         let window = unsafe {

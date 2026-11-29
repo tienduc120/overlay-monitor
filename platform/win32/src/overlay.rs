@@ -78,6 +78,8 @@ impl OverlayWindow {
     /// # Errors
     /// The window class, the window, or DirectWrite could not be created.
     pub fn create(sink: EventSink) -> Result<Self, Win32Error> {
+        #[cfg(any(test, feature = "quiet-windows"))]
+        crate::quiet::enter();
         let instance = register_class()?;
         let text = TextPainter::new()?;
         let origin = primary_work_area_origin();

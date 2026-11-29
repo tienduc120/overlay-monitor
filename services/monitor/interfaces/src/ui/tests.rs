@@ -13,6 +13,7 @@ use platform_win32::hotkey::{Hotkey, HotkeyError};
 use platform_win32::icon::Icon;
 use platform_win32::overlay::OverlayWindow;
 use platform_win32::placement::monitors;
+use platform_win32::quiet::stay_on_visible_desktop;
 use platform_win32::tray::TrayIcon;
 use platform_win32::ui::{Flow, MessageWindow, UiEvent};
 
@@ -961,6 +962,8 @@ fn a_refused_prompt_keeps_administrator_off_and_says_why() {
 
 #[test]
 fn hiding_the_tray_icon_takes_it_away_on_ok_and_saves_it() {
+    // The taskbar is on the visible desktop only.
+    stay_on_visible_desktop();
     let settings = Settings {
         show_hide: plain(F18),
         ..Settings::default()
@@ -986,6 +989,7 @@ fn hiding_the_tray_icon_takes_it_away_on_ok_and_saves_it() {
 
 #[test]
 fn showing_the_tray_icon_again_adds_it_on_ok() {
+    stay_on_visible_desktop();
     let settings = Settings {
         show_hide: plain(F15),
         system: SystemSettings {
@@ -1024,6 +1028,7 @@ fn a_hidden_tray_icon_stays_hidden_when_explorer_restarts() {
 
 #[test]
 fn the_tray_icon_shows_anyway_when_the_show_hide_shortcut_is_taken() {
+    stay_on_visible_desktop();
     let window = MessageWindow::create().unwrap();
     let _holder = Hotkey::register(&window, 9, hotkey_keys(rare(F17))).unwrap();
     let settings = Settings {

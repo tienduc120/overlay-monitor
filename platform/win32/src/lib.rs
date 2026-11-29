@@ -26,6 +26,8 @@ pub mod package;
 pub mod pawnio;
 pub mod pdh;
 pub mod placement;
+#[cfg(any(test, feature = "quiet-windows"))]
+pub mod quiet;
 pub mod registry;
 pub mod shell;
 pub mod snap;

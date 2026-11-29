@@ -30,6 +30,7 @@ windows = { workspace = true, features = [
     "Win32_System_Performance",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
+    "Win32_System_StationsAndDesktops",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Time",
@@ -42,6 +43,9 @@ windows = { workspace = true, features = [
 ] }
 
 [features]
+# Test windows open on a desktop no one sees, so a test run neither covers the screen nor takes the keyboard; only ever
+# a dev-dependency feature.
+quiet-windows = []
 # A window that presents frames, for other crates' ETW tests; only ever a dev-dependency feature.
 test-support = [
     "windows/Win32_Graphics_Direct3D",

@@ -14,6 +14,7 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 monitor-application = { path = "../application", features = ["test-support"] }
+platform-win32 = { workspace = true, features = ["quiet-windows"] }
 
 [lints]
 workspace = true

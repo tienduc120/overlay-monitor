@@ -354,6 +354,8 @@ fn the_live_view_state_wins_over_the_edited_copy() {
 #[test]
 #[ignore = "visual check: keeps the settings window open for a screenshot"]
 fn the_settings_window_stays_open_for_a_look() {
+    // For a person to look at.
+    platform_win32::quiet::stay_on_visible_desktop();
     let window = MessageWindow::create().unwrap();
     let _opened = open(&window);
 
