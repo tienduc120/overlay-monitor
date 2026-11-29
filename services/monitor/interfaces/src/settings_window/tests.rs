@@ -738,6 +738,48 @@ fn a_cancelled_colour_picker_changes_nothing_and_each_swatch_has_its_own_colour(
 }
 
 #[test]
+fn the_problem_line_shares_the_row_of_ok_and_cancel() {
+    let template = settings_template();
+    let find = |id: u16| template.items.iter().find(|item| item.id == id).unwrap();
+    let (problem, ok) = (find(400), find(1));
+    let general = template
+        .items
+        .iter()
+        .find(|item| item.kind == ItemKind::GroupBox && item.text == "General")
+        .unwrap();
+
+    assert!(problem.x + problem.width <= ok.x, "the problem line ends left of OK");
+    assert!(
+        problem.y <= ok.y && problem.y + problem.height >= ok.y + ok.height,
+        "the problem line spans the buttons' row"
+    );
+    assert!(problem.height >= 16, "a problem has room for two lines");
+    assert!(
+        ok.y - (general.y + general.height) <= 6,
+        "no empty row between the General group and the buttons"
+    );
+}
+
+#[test]
+fn every_control_fits_inside_the_window() {
+    let template = settings_template();
+
+    for item in &template.items {
+        assert!(
+            item.x >= 0
+                && item.y >= 0
+                && item.x + item.width <= template.width
+                && item.y + item.height <= template.height,
+            "{:?} {:?} at ({}, {}) reaches outside the window",
+            item.kind,
+            item.text,
+            item.x,
+            item.y
+        );
+    }
+}
+
+#[test]
 fn closing_the_window_frees_it_and_trims_the_working_set() {
     let window = MessageWindow::create().unwrap();
     let opened = open(&window);

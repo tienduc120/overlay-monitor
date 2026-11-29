@@ -518,8 +518,7 @@ const READINGS_HEIGHT: i16 = 116;
 const GENERAL_TOP: i16 = READINGS_TOP + READINGS_HEIGHT + 4;
 /// Room for the shortcuts, start with Windows and the tray icon, administrator, and the sensor driver's state.
 const GENERAL_HEIGHT: i16 = 94;
-const PROBLEM_TOP: i16 = GENERAL_TOP + GENERAL_HEIGHT + 6;
-const BUTTONS_TOP: i16 = PROBLEM_TOP + 16;
+const BUTTONS_TOP: i16 = GENERAL_TOP + GENERAL_HEIGHT + 6;
 const DIALOG_HEIGHT: i16 = BUTTONS_TOP + BUTTON_HEIGHT + MARGIN;
 
 /// The window's controls, in the mockup's order, which is also the Tab order.
@@ -527,14 +526,15 @@ pub(crate) fn settings_template() -> DialogTemplate {
     let mut items = style_items();
     items.extend(readings_items());
     items.extend(general_items());
+    let cancel_left = INSIDE_RIGHT - BUTTON_WIDTH;
+    let ok_left = cancel_left - BUTTON_WIDTH - 4;
+    // Beside the buttons, two lines tall: a row of its own would stand empty whenever nothing is wrong.
     items.push(item(
         PROBLEM,
         ItemKind::Label,
         "",
-        (MARGIN, PROBLEM_TOP, GROUP_WIDTH, 10),
+        (INSIDE_LEFT, BUTTONS_TOP - 1, ok_left - 6 - INSIDE_LEFT, 16),
     ));
-    let cancel_left = INSIDE_RIGHT - BUTTON_WIDTH;
-    let ok_left = cancel_left - BUTTON_WIDTH - 4;
     items.push(item(
         OK,
         ItemKind::DefaultButton,
