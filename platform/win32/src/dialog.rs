@@ -11,7 +11,7 @@ use std::sync::Once;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     COLOR_WINDOWFRAME, CreateFontIndirectW, CreateSolidBrush, DeleteObject, DrawFocusRect, FW_BOLD, FillRect,
-    FrameRect, GetObjectW, GetSysColorBrush, HBRUSH, HFONT, HGDIOBJ, InvalidateRect, LOGFONTW,
+    FrameRect, GetObjectW, GetSysColorBrush, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGFONTW,
     MONITOR_DEFAULTTONEAREST, MapWindowPoints, MonitorFromWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -31,15 +31,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_GROUPBOX, BS_OWNERDRAW, BS_PUSHBUTTON,
     BS_PUSHLIKE, CB_ADDSTRING, CB_ERR, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
     CW_USEDEFAULT, CreateDialogIndirectParamW, CreateWindowExW, DS_CENTER, DS_MODALFRAME, DS_SETFONT, DestroyWindow,
-    EN_CHANGE, ES_AUTOHSCROLL, ES_NUMBER, GWLP_USERDATA, GetDlgCtrlID, GetDlgItem, GetWindowLongPtrW, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, IDC_HAND, IsIconic, LoadCursorW, PostMessageW, SW_RESTORE, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND,
-    WM_DPICHANGED, WM_DRAWITEM, WM_GETFONT, WM_INITDIALOG, WM_SETCURSOR, WM_SETFONT, WS_BORDER, WS_CAPTION, WS_CHILD,
-    WS_EX_APPWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    EN_CHANGE, ES_AUTOHSCROLL, ES_NUMBER, GW_CHILD, GW_HWNDNEXT, GWLP_USERDATA, GetDlgCtrlID, GetDlgItem, GetWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IDC_HAND, IsIconic, LoadCursorW,
+    PostMessageW, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_LONG_PTR_INDEX,
+    WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
+    WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_GETFONT, WM_INITDIALOG, WM_SETCURSOR, WM_SETFONT, WS_BORDER,
+    WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::{PCWSTR, PWSTR, w};
 
+use self::dark::DarkBrushes;
 use crate::Win32Error;
 use crate::hotkey::HotkeyKeys;
 use crate::icon::WindowIcons;
@@ -89,6 +91,8 @@ pub enum ItemKind {
 pub enum Face {
     Bold,
     Italic,
+    /// Windows' own symbol font, whose letters are icons.
+    Symbols,
 }
 
 /// One control of the dialog; the position and size are in dialog units.
@@ -260,6 +264,11 @@ struct State {
     tips: Cell<Option<HWND>>,
     /// The controls that have a tip, whose place in the dialog the tip window watches for when they are greyed.
     tipped: RefCell<Vec<u16>>,
+    /// Every control with its kind, in the template's order, which is the order Windows made them in.
+    controls: RefCell<Vec<(HWND, ItemKind)>>,
+    /// Whether the dialog is drawn dark, and the brushes that paint it then.
+    dark: Cell<bool>,
+    dark_brushes: DarkBrushes,
 }
 
 /// An open modeless dialog; dropping it destroys the window.
@@ -335,6 +344,9 @@ impl Dialog {
             face_fonts: RefCell::new(Vec::new()),
             tips: Cell::new(None),
             tipped: RefCell::new(Vec::new()),
+            controls: RefCell::new(Vec::new()),
+            dark: Cell::new(false),
+            dark_brushes: DarkBrushes::new(),
         });
         // SAFETY: no name asks for this executable's own module.
         let instance = unsafe { GetModuleHandleW(None) }?;
@@ -361,6 +373,7 @@ impl Dialog {
         if let Some(icons) = WindowIcons::of_this_exe(unsafe { GetDpiForWindow(window) }) {
             icons.apply(window);
         }
+        dialog.state.controls.replace(children_with_kinds(window, template));
         apply_faces(window, &dialog.state);
         for item in template.items.iter().filter(|item| item.kind == ItemKind::HotKey) {
             dialog.limit_hotkey_field(item.id);
@@ -711,6 +724,27 @@ impl Dialog {
         (found.0 != 0).then_some(hit.ti.uId)
     }
 
+    /// Draws the dialog dark, or light again: its title bar, background, text, fields, controls, and tips.
+    pub fn set_dark(&self, on: bool) {
+        self.state.dark.set(on);
+        dark::apply(
+            self.window,
+            &self.state.controls.borrow(),
+            self.state.tips.get(),
+            &self.state.dark_brushes,
+            on,
+        );
+    }
+
+    pub fn is_dark(&self) -> bool {
+        self.state.dark.get()
+    }
+
+    /// Whether this Windows can draw the dialog dark with every control readable.
+    pub fn can_be_dark(&self) -> bool {
+        dark::supported(self.window)
+    }
+
     /// The dialog's tip window, made the first time a control asks for a tip; the dialog owns it, so it goes with it.
     fn tip_window(&self) -> Option<HWND> {
         if let Some(tips) = self.state.tips.get() {
@@ -742,6 +776,9 @@ impl Dialog {
         let width = isize::try_from(TIP_WIDTH_AT_96_DPI * dpi.max(96) / 96).unwrap_or(isize::MAX);
         // SAFETY: the tip window is alive; the argument is a width in pixels, past which a tip wraps.
         unsafe { SendMessageW(tips, TTM_SETMAXTIPWIDTH, None, Some(LPARAM(width))) };
+        if self.state.dark.get() {
+            dark::set_theme(tips, Some(w!("DarkMode_Explorer")));
+        }
         self.state.tips.set(Some(tips));
         Some(tips)
     }
@@ -863,6 +900,17 @@ fn apply_faces(window: HWND, state: &State) {
     }
 }
 
+/// The dialog's controls, each with the kind its template item gave it: Windows makes them in the template's order.
+fn children_with_kinds(window: HWND, template: &DialogTemplate) -> Vec<(HWND, ItemKind)> {
+    // SAFETY: the dialog is alive; a dialog without controls only makes the call fail.
+    let first = unsafe { GetWindow(window, GW_CHILD) }.ok();
+    let children = std::iter::successors(first, |&child| {
+        // SAFETY: the child is alive; the last one only makes the call fail.
+        unsafe { GetWindow(child, GW_HWNDNEXT) }.ok()
+    });
+    children.zip(template.items.iter().map(|item| item.kind)).collect()
+}
+
 /// Moves the tip over each tipped control's place to where the control is now, after a DPI change rescaled the dialog.
 fn move_tip_places(window: HWND, state: &State) {
     let Some(tips) = state.tips.get() else {
@@ -938,6 +986,13 @@ fn face_description(mut base: LOGFONTW, face: Face) -> LOGFONTW {
     match face {
         Face::Bold => base.lfWeight = FW_BOLD.0.cast_signed(),
         Face::Italic => base.lfItalic = 1,
+        Face::Symbols => {
+            // In Windows 10 and 11 alike.
+            let name = "Segoe MDL2 Assets".encode_utf16().chain(std::iter::repeat(0));
+            for (slot, unit) in base.lfFaceName.iter_mut().zip(name) {
+                *slot = unit;
+            }
+        }
     }
     base
 }
@@ -985,6 +1040,15 @@ unsafe extern "system" fn dialog_procedure(window: HWND, message: u32, wparam: W
             })
         }
         WM_SETCURSOR => isize::from(hand_over_swatch(state, window, wparam)),
+        WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX
+            if state.dark.get() =>
+        {
+            dark::colour(
+                &state.dark_brushes,
+                message,
+                HDC(ptr::with_exposed_provenance_mut(wparam.0)),
+            )
+        }
         WM_DPICHANGED => {
             // Windows rescales the dialog and resets every control's font once this returns, so the faces follow.
             // SAFETY: the window is alive; the message carries nothing.
@@ -1057,15 +1121,22 @@ fn draw_swatch(state: &State, item: &DRAWITEMSTRUCT) {
         bottom: item.rcItem.bottom - 2,
     };
     // SAFETY: the device context and rectangle are the ones Windows passed for this paint, live for the call; the
-    // frame's brush is a system colour brush, which is never freed.
+    // frame's brush is a system colour brush, which is never freed, or the dialog's own dark one, which outlives it.
     unsafe {
+        // The usual black frame would vanish on the dark background, around a black swatch most of all.
+        let frame = if state.dark.get() {
+            state.dark_brushes.frame
+        } else {
+            GetSysColorBrush(COLOR_WINDOWFRAME)
+        };
         FillRect(item.hDC, &raw const item.rcItem, brush);
-        FrameRect(item.hDC, &raw const item.rcItem, GetSysColorBrush(COLOR_WINDOWFRAME));
+        FrameRect(item.hDC, &raw const item.rcItem, frame);
         if item.itemState.0 & ODS_FOCUS.0 != 0 {
             DrawFocusRect(item.hDC, &raw const inner).as_bool();
         }
     }
 }
 
+mod dark;
 #[cfg(test)]
 mod tests;

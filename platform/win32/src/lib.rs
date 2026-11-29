@@ -32,6 +32,7 @@ pub mod snap;
 #[cfg(feature = "test-support")]
 pub mod testing;
 pub mod text;
+pub mod theme;
 pub mod tray;
 pub mod ui;
 

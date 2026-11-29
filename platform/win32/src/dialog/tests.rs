@@ -1,14 +1,20 @@
 use std::ptr;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, LPARAM, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    COLOR_WINDOWFRAME, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetObjectW, GetPixel,
+    GetSysColor, HGDIOBJ, LOGBRUSH, PatBlt, ReleaseDC, SelectObject, WHITENESS,
+};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_ESCAPE, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, GetDlgItem, GetWindowRect, PostMessageW, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos,
-    WM_CLOSE, WM_COMMAND, WM_DPICHANGED, WM_GETFONT, WM_KEYDOWN, WM_SETFONT,
+    BN_CLICKED, GetClientRect, GetDlgItem, GetWindowRect, PRF_CLIENT, PRF_ERASEBKGND, PostMessageW, SWP_NOSIZE,
+    SWP_NOZORDER, SendMessageW, SetWindowPos, WM_CLOSE, WM_COMMAND, WM_CTLCOLORDLG, WM_DPICHANGED, WM_GETFONT,
+    WM_KEYDOWN, WM_PRINTCLIENT, WM_SETFONT,
 };
 
+use super::dark::is_light;
 use super::{
     Dialog, DialogChange, DialogItem, DialogTemplate, Face, ItemKind, colorref_from_rgb, encode_template,
     rgb_from_colorref,
@@ -594,6 +600,132 @@ fn a_toggle_gets_its_face_back_after_windows_resets_the_fonts_for_a_new_dpi() {
     pretend_dpi_change(&window, &dialog);
 
     assert_eq!(dialog.font_of(BOLD).unwrap().lfWeight, 700);
+}
+
+const SYMBOL: u16 = 32;
+
+#[test]
+fn a_symbol_toggle_draws_in_windows_symbol_font() {
+    let window = MessageWindow::create().unwrap();
+    let template = DialogTemplate {
+        title: "Test".to_owned(),
+        width: 100,
+        height: 40,
+        items: vec![item(SYMBOL, ItemKind::Toggle(Face::Symbols), "\u{E708}", 4)],
+    };
+
+    let dialog = Dialog::open(&window, &template).unwrap();
+
+    let font = dialog.font_of(SYMBOL).unwrap();
+    let end = font.lfFaceName.iter().position(|&unit| unit == 0).unwrap();
+    assert_eq!(String::from_utf16_lossy(&font.lfFaceName[..end]), "Segoe MDL2 Assets");
+}
+
+#[test]
+fn a_dark_dialog_paints_its_background_dark_and_light_again() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = open_with(&window);
+
+    dialog.set_dark(true);
+    let dark = (dialog.is_dark(), background_colour(&dialog));
+    dialog.set_dark(false);
+    let light = (dialog.is_dark(), background_colour(&dialog));
+
+    assert_eq!(dark, (true, 0x0020_2020));
+    assert!(!light.0);
+    assert_ne!(light.1, 0x0020_2020);
+}
+
+#[test]
+fn a_dark_dialog_paints_its_hotkey_field_dark_and_light_again() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = open_with(&window);
+
+    dialog.set_dark(true);
+    let dark = printed_pixel(&dialog, KEYS, (2, 2));
+    dialog.set_dark(false);
+    let light = printed_pixel(&dialog, KEYS, (2, 2));
+
+    assert_eq!(
+        (dark, light),
+        (0x002B_2B2B, 0x00FF_FFFF),
+        "the field's colour, dark then light"
+    );
+}
+
+#[test]
+fn a_dark_dialog_frames_its_swatches_in_grey() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = Dialog::open(&window, &spin_template()).unwrap();
+    dialog.set_swatch(SWATCH, 0x0000_0000);
+
+    let light = printed_pixel(&dialog, SWATCH, (0, 0));
+    dialog.set_dark(true);
+    let dark = printed_pixel(&dialog, SWATCH, (0, 0));
+
+    // SAFETY: reading a system colour has no preconditions.
+    assert_eq!(light, unsafe { GetSysColor(COLOR_WINDOWFRAME) });
+    assert_eq!(dark, 0x00A0_A0A0, "a black swatch still shows on the dark background");
+}
+
+#[test]
+fn text_is_light_when_it_reads_on_a_dark_background() {
+    assert!(is_light(COLORREF(0x00FF_FFFF)));
+    assert!(is_light(COLORREF(0x00C0_C0C0)));
+    assert!(!is_light(COLORREF(0x0000_0000)));
+    assert!(!is_light(COLORREF(0x0020_2020)));
+}
+
+/// The colour of the brush the dialog paints its background with now.
+fn background_colour(dialog: &Dialog) -> u32 {
+    // SAFETY: the dialog is live; the device context is the screen's, released at once; the brush is the dialog's or a
+    // system one, only described.
+    unsafe {
+        let screen = GetDC(None);
+        let brush = SendMessageW(
+            dialog.window,
+            WM_CTLCOLORDLG,
+            Some(WPARAM(screen.0.expose_provenance())),
+            Some(LPARAM(dialog.window.0.expose_provenance().cast_signed())),
+        )
+        .0;
+        ReleaseDC(None, screen);
+        let mut description = LOGBRUSH::default();
+        let size = i32::try_from(size_of::<LOGBRUSH>()).unwrap();
+        GetObjectW(
+            HGDIOBJ(ptr::with_exposed_provenance_mut(brush.cast_unsigned())),
+            size,
+            Some(ptr::from_mut(&mut description).cast()),
+        );
+        description.lbColor.0
+    }
+}
+
+/// The colour control `id` paints at `(x, y)` of its client area when asked to print itself onto white.
+fn printed_pixel(dialog: &Dialog, id: u16, (x, y): (i32, i32)) -> u32 {
+    // SAFETY: the dialog and control are live; the device context and bitmap are made, used, and freed here.
+    unsafe {
+        let control = GetDlgItem(Some(dialog.window), i32::from(id)).unwrap();
+        let mut area = RECT::default();
+        GetClientRect(control, &raw mut area).unwrap();
+        let screen = GetDC(None);
+        let memory = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, area.right, area.bottom);
+        ReleaseDC(None, screen);
+        let before = SelectObject(memory, bitmap.into());
+        PatBlt(memory, 0, 0, area.right, area.bottom, WHITENESS).unwrap();
+        SendMessageW(
+            control,
+            WM_PRINTCLIENT,
+            Some(WPARAM(memory.0.expose_provenance())),
+            Some(LPARAM((PRF_CLIENT | PRF_ERASEBKGND) as isize)),
+        );
+        let colour = GetPixel(memory, x, y).0;
+        SelectObject(memory, before);
+        DeleteObject(bitmap.into()).unwrap();
+        DeleteDC(memory).unwrap();
+        colour
+    }
 }
 
 #[test]

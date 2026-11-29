@@ -18,3 +18,10 @@ fn a_number_value_reads_as_a_number() {
 fn a_missing_value_is_an_error() {
     read_string(CURRENT_VERSION, "NoSuchValueHere").unwrap_err();
 }
+
+#[test]
+fn a_users_value_is_read_from_their_own_hive() {
+    // Under HKEY_LOCAL_MACHINE only: the user's hive has no such key.
+    read_user_u32(CURRENT_VERSION, "CurrentMajorVersionNumber").unwrap_err();
+    read_user_u32(r"Software\Microsoft", "NoSuchValueHere").unwrap_err();
+}
