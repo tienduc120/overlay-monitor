@@ -8,25 +8,40 @@ use std::ptr;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, GetDC, HBRUSH, HDC, HGDIOBJ, InvalidateRect, PatBlt, RDW_ALLCHILDREN, RDW_ERASE,
-    RDW_FRAME, RDW_INVALIDATE, ROP_CODE, RedrawWindow, ReleaseDC, SelectObject, SetBkColor, SetTextColor,
+    CreatePen, CreateSolidBrush, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawFocusRect, DrawTextW,
+    FillRect, GetDC, HBRUSH, HDC, HGDIOBJ, InvalidateRect, PS_SOLID, PatBlt, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME,
+    RDW_INVALIDATE, ROP_CODE, RedrawWindow, ReleaseDC, RoundRect, SelectObject, SetBkColor, SetBkMode, SetTextColor,
+    TRANSPARENT,
 };
 use windows::Win32::UI::Controls::{
-    BP_CHECKBOX, CBS_UNCHECKEDNORMAL, CloseThemeData, GetThemeColor, OpenThemeData, SetWindowTheme, TMT_TEXTCOLOR,
+    BP_CHECKBOX, CBS_UNCHECKEDNORMAL, CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, CDIS_SHOWKEYBOARDCUES,
+    CloseThemeData, GetThemeColor, NMCUSTOMDRAW, OpenThemeData, SetWindowTheme, TMT_TEXTCOLOR,
 };
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_PAINT, WM_PRINTCLIENT,
+    GetClientRect, GetWindowTextLengthW, GetWindowTextW, SendMessageW, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_GETFONT,
+    WM_PAINT, WM_PRINTCLIENT,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
 use super::ItemKind;
 
-/// Windows 11's dark window background, its fields, its text, and a frame that shows on both, as `COLORREF` values.
+/// Windows 11's dark window background, its fields, and its text, as `COLORREF` values.
 const BACKGROUND: COLORREF = COLORREF(0x0020_2020);
 const FIELD: COLORREF = COLORREF(0x002B_2B2B);
 const TEXT: COLORREF = COLORREF(0x00FF_FFFF);
-const FRAME: COLORREF = COLORREF(0x00A0_A0A0);
+/// The edge of fields and buttons: a step lighter than their fill, where the themes' own is a bright grey.
+const BORDER: COLORREF = COLORREF(0x003F_3F3F);
+/// A button's fill at rest, under the mouse, pressed, on (a toggle), and greyed, and its greyed text.
+const BUTTON: COLORREF = COLORREF(0x002D_2D2D);
+const BUTTON_HOT: COLORREF = COLORREF(0x0036_3636);
+const BUTTON_PRESSED: COLORREF = COLORREF(0x0026_2626);
+const BUTTON_ON: COLORREF = COLORREF(0x004A_4A4A);
+const BUTTON_GREYED: COLORREF = COLORREF(0x0027_2727);
+const TEXT_GREYED: COLORREF = COLORREF(0x0078_7878);
+/// The rounding of a button's corners at 100 % scale, in pixels, as Windows 11 rounds its own.
+const BUTTON_RADIUS_AT_96_DPI: u32 = 4;
 /// The dark theme of push buttons, arrows, and tips.
 const EXPLORER: PCWSTR = w!("DarkMode_Explorer");
 /// The id of the hotkey fields' dark painting among the subclasses a control may have.
@@ -35,11 +50,11 @@ const HOTKEY_SUBCLASS: usize = 1;
 /// the brush's colour.
 const INVERT_ONTO_BRUSH: ROP_CODE = ROP_CODE(0x00F5_0225);
 
-/// The brushes the dark background, fields, and swatch frames are painted with, made once per dialog.
+/// The brushes the dark background, fields, and edges are painted with, made once per dialog.
 pub(super) struct DarkBrushes {
     background: HBRUSH,
     field: HBRUSH,
-    pub(super) frame: HBRUSH,
+    pub(super) border: HBRUSH,
 }
 
 impl DarkBrushes {
@@ -49,7 +64,7 @@ impl DarkBrushes {
             Self {
                 background: CreateSolidBrush(BACKGROUND),
                 field: CreateSolidBrush(FIELD),
-                frame: CreateSolidBrush(FRAME),
+                border: CreateSolidBrush(BORDER),
             }
         }
     }
@@ -57,7 +72,7 @@ impl DarkBrushes {
 
 impl Drop for DarkBrushes {
     fn drop(&mut self) {
-        for brush in [self.background, self.field, self.frame] {
+        for brush in [self.background, self.field, self.border] {
             // SAFETY: the brush was made in `new`, is deleted once, here, after the dialog that painted with it is gone.
             unsafe { DeleteObject(HGDIOBJ(brush.0)) }.as_bool();
         }
@@ -224,5 +239,76 @@ fn turn_dark(window: HWND, dc: HDC, brush: HBRUSH) {
         )
         .as_bool();
         SelectObject(dc, before);
+    }
+}
+
+/// Draws a push button or a toggle dark, in place of its theme, whose edge is a bright grey: rounded, a muted edge, a
+/// fill for its state, its text in the middle, and the focus rectangle while the keyboard is in use.
+pub(super) fn draw_button(request: &NMCUSTOMDRAW, on: bool) {
+    let (button, dc, area, state) = (request.hdr.hwndFrom, request.hdc, request.rc, request.uItemState.0);
+    let greyed = state & CDIS_DISABLED.0 != 0;
+    let fill = if greyed {
+        BUTTON_GREYED
+    } else if state & CDIS_SELECTED.0 != 0 {
+        BUTTON_PRESSED
+    } else if on {
+        BUTTON_ON
+    } else if state & CDIS_HOT.0 != 0 {
+        BUTTON_HOT
+    } else {
+        BUTTON
+    };
+    // SAFETY: the window is the live button Windows asked about.
+    let round =
+        i32::try_from(BUTTON_RADIUS_AT_96_DPI * 2 * unsafe { GetDpiForWindow(button) }.max(96) / 96).unwrap_or(8);
+    // SAFETY: the device context and rectangle are the ones Windows passed for this paint, live for the call; the pen
+    // and brush made here are put back out of it and deleted before this returns.
+    unsafe {
+        let (pen, brush) = (CreatePen(PS_SOLID, 1, BORDER), CreateSolidBrush(fill));
+        let background = CreateSolidBrush(BACKGROUND);
+        FillRect(dc, &raw const area, background);
+        let (old_pen, old_brush) = (SelectObject(dc, pen.into()), SelectObject(dc, brush.into()));
+        RoundRect(dc, area.left, area.top, area.right, area.bottom, round, round).as_bool();
+        SelectObject(dc, old_pen);
+        SelectObject(dc, old_brush);
+        for made in [HGDIOBJ(pen.0), HGDIOBJ(brush.0), HGDIOBJ(background.0)] {
+            DeleteObject(made).as_bool();
+        }
+    }
+    draw_button_text(button, dc, area, if greyed { TEXT_GREYED } else { TEXT });
+    if state & CDIS_FOCUS.0 != 0 && state & CDIS_SHOWKEYBOARDCUES.0 != 0 {
+        let inner = RECT {
+            left: area.left + 3,
+            top: area.top + 3,
+            right: area.right - 3,
+            bottom: area.bottom - 3,
+        };
+        // SAFETY: as above.
+        unsafe { DrawFocusRect(dc, &raw const inner) }.as_bool();
+    }
+}
+
+/// The button's text, in its own font, in the middle of `area`.
+fn draw_button_text(button: HWND, dc: HDC, area: RECT, colour: COLORREF) {
+    // SAFETY: the button is alive; the buffer holds its text and the terminator.
+    let mut text = unsafe {
+        let length = usize::try_from(GetWindowTextLengthW(button)).unwrap_or(0);
+        let mut buffer = vec![0_u16; length + 1];
+        let copied = usize::try_from(GetWindowTextW(button, &mut buffer)).unwrap_or(0);
+        buffer.truncate(copied);
+        buffer
+    };
+    let mut place = area;
+    // SAFETY: the device context is the paint's; the button's font is put back out of it before this returns.
+    unsafe {
+        let font = SendMessageW(button, WM_GETFONT, None, None).0;
+        let before =
+            (font != 0).then(|| SelectObject(dc, HGDIOBJ(ptr::with_exposed_provenance_mut(font.cast_unsigned()))));
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, colour);
+        DrawTextW(dc, &mut text, &raw mut place, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        if let Some(before) = before {
+            SelectObject(dc, before);
+        }
     }
 }

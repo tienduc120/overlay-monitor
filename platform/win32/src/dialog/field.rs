@@ -1,28 +1,31 @@
 //! One-line fields that line up: a drop-down list closes to the height of the edits beside it, and the text of an edit
 //! or a hotkey field sits in the middle of its box. Windows draws that text at the top of the text area, so the area is
-//! made one line tall and centred, and the room this frees is painted as the field's background.
+//! made one line tall and centred, and the room this frees is painted as the field's background. While the dialog is
+//! dark, a field's edge is the dialog's muted border rather than the theme's bright one.
 
 use std::ptr;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    ExcludeClipRect, FillRect, GetDC, GetTextMetricsW, GetWindowDC, HBRUSH, HDC, HGDIOBJ, MapWindowPoints, ReleaseDC,
-    SelectObject, TEXTMETRICW,
+    ExcludeClipRect, FillRect, FrameRect, GetDC, GetTextMetricsW, GetWindowDC, HBRUSH, HDC, HGDIOBJ, MapWindowPoints,
+    ReleaseDC, RestoreDC, SaveDC, SelectObject, TEXTMETRICW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CB_GETITEMHEIGHT, CB_SETITEMHEIGHT, GetClientRect, GetParent, GetWindowRect, MapDialogRect, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_GETFONT, WM_NCCALCSIZE, WM_NCPAINT, WM_SETFONT,
+    CB_GETITEMHEIGHT, CB_SETITEMHEIGHT, GetClientRect, GetParent, GetWindowRect, MapDialogRect, PRF_NONCLIENT,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos,
+    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_GETFONT, WM_NCCALCSIZE, WM_NCPAINT, WM_PAINT, WM_PRINT, WM_PRINTCLIENT,
+    WM_SETFONT,
 };
 
-use super::ItemKind;
+use super::{ASK_BORDER, ItemKind};
 
 /// The height of a one-line field, in dialog units, which a drop-down list's closed box is given too.
 const FIELD_HEIGHT: i32 = 12;
-/// The id of the centring among the subclasses a control may have.
+/// The ids of the centring and of a drop-down list's edging among the subclasses a control may have.
 const CENTRED_SUBCLASS: usize = 2;
+const EDGED_SUBCLASS: usize = 3;
 /// `-1`: what `CB_GETITEMHEIGHT` and `CB_SETITEMHEIGHT` call a drop-down list's closed box.
 const CLOSED_BOX: WPARAM = WPARAM(usize::MAX);
 
@@ -31,7 +34,11 @@ const CLOSED_BOX: WPARAM = WPARAM(usize::MAX);
 pub(super) fn line_up(dialog: HWND, controls: &[(HWND, ItemKind)]) {
     for &(control, kind) in controls {
         match kind {
-            ItemKind::DropDownList => close_to_field_height(dialog, control),
+            ItemKind::DropDownList => {
+                close_to_field_height(dialog, control);
+                // SAFETY: the control is alive and the procedure is this module's; setting it again only replaces it.
+                unsafe { SetWindowSubclass(control, Some(edged_list), EDGED_SUBCLASS, 0) }.as_bool();
+            }
             ItemKind::Edit | ItemKind::NumberEdit | ItemKind::HotKey => centre_text(control),
             ItemKind::Label
             | ItemKind::GroupBox
@@ -113,10 +120,65 @@ unsafe extern "system" fn centred_field(
             }
         }
         WM_SETFONT => reframe(window),
-        WM_NCPAINT => paint_room(window),
+        WM_NCPAINT => {
+            // SAFETY: the device context is the whole window's own, released once painted.
+            unsafe {
+                let dc = GetWindowDC(Some(window));
+                paint_frame(window, dc);
+                ReleaseDC(Some(window), dc);
+            }
+        }
+        WM_PRINT if lparam.0 & isize::try_from(PRF_NONCLIENT).unwrap_or(0) != 0 => {
+            paint_frame(window, HDC(ptr::with_exposed_provenance_mut(wparam.0)));
+        }
         _ => {}
     }
     answer
+}
+
+/// A drop-down list's messages: Windows paints or prints it, then its edge is the dialog's dark border while dark.
+unsafe extern "system" fn edged_list(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _subclass: usize,
+    _data: usize,
+) -> LRESULT {
+    // SAFETY: the arguments are the message Windows passed, handed on unchanged.
+    let answer = unsafe { DefSubclassProc(window, message, wparam, lparam) };
+    match message {
+        // SAFETY: the device context is the list's own, released once edged.
+        WM_PAINT => unsafe {
+            let dc = GetDC(Some(window));
+            edge(window, dc);
+            ReleaseDC(Some(window), dc);
+        },
+        WM_PRINTCLIENT => edge(window, HDC(ptr::with_exposed_provenance_mut(wparam.0))),
+        _ => {}
+    }
+    answer
+}
+
+/// Frames the control's whole client area in the dialog's dark border, when the dialog is dark.
+fn edge(window: HWND, dc: HDC) {
+    let Some(border) = dark_border(window) else {
+        return;
+    };
+    let mut area = RECT::default();
+    // SAFETY: the window is alive; the device context is one it paints or prints into, live for the call.
+    unsafe {
+        if GetClientRect(window, &raw mut area).is_ok() {
+            FrameRect(dc, &raw const area, border);
+        }
+    }
+}
+
+/// The brush the dialog edges its fields with: its dark border while dark, none otherwise.
+fn dark_border(window: HWND) -> Option<HBRUSH> {
+    // SAFETY: the parent is the live dialog; the question carries nothing.
+    let brush = unsafe { GetParent(window).map(|dialog| SendMessageW(dialog, ASK_BORDER, None, None).0) }.ok()?;
+    (brush != 0).then(|| HBRUSH(ptr::with_exposed_provenance_mut(brush.cast_unsigned())))
 }
 
 /// Makes `area` one line of the field's text tall, in the middle of where it was; a line taller than the area leaves
@@ -149,26 +211,35 @@ fn line_height(window: HWND) -> i32 {
     }
 }
 
-/// Paints the room between the border and the text area in the field's background, which the frame leaves unpainted.
-fn paint_room(window: HWND) {
+/// Paints, into `dc` laid out as the whole window, the room between the border and the text area in the field's
+/// background, which Windows leaves unpainted, and, while the dialog is dark, the border in its muted colour.
+fn paint_frame(window: HWND, dc: HDC) {
     let (Some(outer), Some(text)) = (outer_size(window), text_area_in_frame(window)) else {
         return;
     };
-    // Inside the one-pixel border the frame drew.
+    let whole = RECT {
+        right: outer.0,
+        bottom: outer.1,
+        ..RECT::default()
+    };
+    // Inside the one-pixel border.
     let room = RECT {
         left: 1,
         top: 1,
         right: outer.0 - 1,
         bottom: outer.1 - 1,
     };
-    // SAFETY: the device context is the whole window's own, released below; the brush is the dialog's answer to the
-    // colour message, which outlives the paint.
+    // SAFETY: the device context is live for the call and its state is put back before this returns; the brushes are
+    // the dialog's answers, which outlive the paint.
     unsafe {
-        let dc = GetWindowDC(Some(window));
-        let brush = field_brush(window, dc);
+        let saved = SaveDC(dc);
+        let background = field_brush(window, dc);
         ExcludeClipRect(dc, text.left, text.top, text.right, text.bottom);
-        FillRect(dc, &raw const room, brush);
-        ReleaseDC(Some(window), dc);
+        FillRect(dc, &raw const room, background);
+        if let Some(border) = dark_border(window) {
+            FrameRect(dc, &raw const whole, border);
+        }
+        RestoreDC(dc, saved).as_bool();
     }
 }
 

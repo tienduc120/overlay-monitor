@@ -10,18 +10,19 @@ use std::sync::Once;
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    COLOR_WINDOWFRAME, CreateFontIndirectW, CreateSolidBrush, DeleteObject, DrawFocusRect, FW_BOLD, FillRect,
-    FrameRect, GetObjectW, GetSysColorBrush, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGFONTW,
+    ANTIALIASED_QUALITY, COLOR_WINDOWFRAME, CreateFontIndirectW, CreateSolidBrush, DeleteObject, DrawFocusRect,
+    FW_BOLD, FillRect, FrameRect, GetObjectW, GetSysColorBrush, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, LOGFONTW,
     MONITOR_DEFAULTTONEAREST, MapWindowPoints, MonitorFromWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
 use windows::Win32::UI::Controls::{
-    DRAWITEMSTRUCT, HKCOMB_NONE, HKCOMB_S, HKM_GETHOTKEY, HKM_SETHOTKEY, HKM_SETRULES, HOTKEYF_ALT, HOTKEYF_CONTROL,
-    HOTKEYF_SHIFT, ICC_BAR_CLASSES, ICC_HOTKEY_CLASS, ICC_UPDOWN_CLASS, INITCOMMONCONTROLSEX, InitCommonControlsEx,
-    ODS_FOCUS, TOOLTIP_FLAGS, TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_GETTEXTW,
-    TTM_NEWTOOLRECTW, TTM_SETMAXTIPWIDTH, TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW, UDM_GETBUDDY, UDM_GETRANGE32,
-    UDM_SETBUDDY, UDM_SETPOS32, UDM_SETRANGE32, UDS_ALIGNRIGHT, UDS_ARROWKEYS, UDS_NOTHOUSANDS, UDS_SETBUDDYINT,
+    CDDS_PREPAINT, CDRF_SKIPDEFAULT, DRAWITEMSTRUCT, HKCOMB_NONE, HKCOMB_S, HKM_GETHOTKEY, HKM_SETHOTKEY, HKM_SETRULES,
+    HOTKEYF_ALT, HOTKEYF_CONTROL, HOTKEYF_SHIFT, ICC_BAR_CLASSES, ICC_HOTKEY_CLASS, ICC_UPDOWN_CLASS,
+    INITCOMMONCONTROLSEX, InitCommonControlsEx, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, ODS_FOCUS, TOOLTIP_FLAGS,
+    TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_GETTEXTW, TTM_NEWTOOLRECTW, TTM_SETMAXTIPWIDTH,
+    TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW, UDM_GETBUDDY, UDM_GETRANGE32, UDM_SETBUDDY, UDM_SETPOS32, UDM_SETRANGE32,
+    UDS_ALIGNRIGHT, UDS_ARROWKEYS, UDS_NOTHOUSANDS, UDS_SETBUDDYINT,
 };
 #[cfg(test)]
 use windows::Win32::UI::Controls::{TTHITTESTINFOW, TTM_HITTESTW};
@@ -36,8 +37,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_LONG_PTR_INDEX,
     WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
-    WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_GETFONT, WM_INITDIALOG, WM_SETCURSOR, WM_SETFONT, WS_BORDER,
-    WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_GETFONT, WM_INITDIALOG, WM_NOTIFY, WM_SETCURSOR, WM_SETFONT,
+    WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    WS_VSCROLL,
 };
 use windows::core::{PCWSTR, PWSTR, w};
 
@@ -139,6 +141,8 @@ const TIP_WIDTH_AT_96_DPI: u32 = 320;
 const TIP_TEXT_LIMIT: usize = 512;
 /// Posted to the dialog when its DPI changes, to arrive once Windows has rescaled it.
 const AFTER_DPI_CHANGE: u32 = WM_APP + 1;
+/// Sent to the dialog by a field to learn what to edge itself with: the dark border's brush while dark, none otherwise.
+const ASK_BORDER: u32 = WM_APP + 2;
 const FONT_POINTS: u16 = 9;
 const FONT_FAMILY: &str = "Segoe UI";
 
@@ -744,6 +748,7 @@ impl Dialog {
             &self.state.dark_brushes,
             on,
         );
+        apply_faces(self.window, &self.state);
         // A new theme makes a drop-down list take its height from the font again.
         field::line_up(self.window, &self.state.controls.borrow());
     }
@@ -870,41 +875,57 @@ impl Drop for Dialog {
 /// Gives each toggle its face, made from the dialog's font as it is now, and frees the fonts these replace. Windows
 /// hands every control the dialog's font again after a DPI change, so this runs then too.
 fn apply_faces(window: HWND, state: &State) {
-    if state.faces.is_empty() {
-        return;
-    }
     // SAFETY: the dialog is alive; WM_GETFONT takes no arguments.
-    let font = unsafe { SendMessageW(window, WM_GETFONT, None, None) }.0;
-    let Some(base) = font_description(HFONT(ptr::with_exposed_provenance_mut(font.cast_unsigned()))) else {
+    let dialog_font = unsafe { SendMessageW(window, WM_GETFONT, None, None) }.0;
+    let dialog_font = HFONT(ptr::with_exposed_provenance_mut(dialog_font.cast_unsigned()));
+    let Some(base) = font_description(dialog_font) else {
         return;
     };
-    let made: Vec<HFONT> = state
-        .faces
+    let toggles = state.faces.iter().filter_map(|&(id, face)| {
+        // SAFETY: the dialog is alive; a missing id only makes the call fail.
+        let control = unsafe { GetDlgItem(Some(window), i32::from(id)) }.ok()?;
+        Some((control, Some(face_description(base, face))))
+    });
+    // Coloured ClearType edges would come out in other colours once a dark hotkey field is turned light on dark.
+    let dark = state.dark.get();
+    let controls = state.controls.borrow();
+    let hotkeys = controls
         .iter()
-        .filter_map(|&(id, face)| {
-            // SAFETY: the dialog is alive; a missing id only makes the call fail.
-            let control = unsafe { GetDlgItem(Some(window), i32::from(id)) }.ok()?;
-            let description = face_description(base, face);
-            // SAFETY: the description is a live local the call copies.
-            let font = unsafe { CreateFontIndirectW(&raw const description) };
-            if font.is_invalid() {
-                return None;
+        .filter(|&&(_, kind)| kind == ItemKind::HotKey)
+        .map(|&(control, _)| (control, dark.then(|| grey_smoothed(base))));
+    let mut made = Vec::new();
+    for (control, description) in toggles.chain(hotkeys) {
+        let font = match description {
+            Some(description) => {
+                // SAFETY: the description is a live local the call copies.
+                let font = unsafe { CreateFontIndirectW(&raw const description) };
+                if font.is_invalid() {
+                    continue;
+                }
+                made.push(font);
+                font
             }
-            // SAFETY: the control is alive; the font is freed only after it is replaced here or the dialog is gone.
-            unsafe {
-                SendMessageW(
-                    control,
-                    WM_SETFONT,
-                    Some(WPARAM(font.0.expose_provenance())),
-                    Some(LPARAM(1)),
-                )
-            };
-            Some(font)
-        })
-        .collect();
+            None => dialog_font,
+        };
+        // SAFETY: the control is alive; a font made here is freed only after it is replaced here or the dialog is gone.
+        unsafe {
+            SendMessageW(
+                control,
+                WM_SETFONT,
+                Some(WPARAM(font.0.expose_provenance())),
+                Some(LPARAM(1)),
+            )
+        };
+    }
     for old in state.face_fonts.replace(made) {
         delete_font(old);
     }
+}
+
+/// `base` smoothed in shades of grey rather than with the coloured edges of `ClearType`.
+const fn grey_smoothed(mut base: LOGFONTW) -> LOGFONTW {
+    base.lfQuality = ANTIALIASED_QUALITY;
+    base
 }
 
 /// Whether this Windows can draw a dialog dark with every control readable.
@@ -1073,8 +1094,50 @@ unsafe extern "system" fn dialog_procedure(window: HWND, message: u32, wparam: W
             move_tip_places(window, state);
             1
         }
+        WM_NOTIFY if state.dark.get() => isize::from(draw_dark_button(state, window, lparam)),
+        ASK_BORDER => {
+            let brush = if state.dark.get() {
+                state.dark_brushes.border.0.expose_provenance().cast_signed()
+            } else {
+                0
+            };
+            // SAFETY: the window is alive; the answer is the brush, or none.
+            unsafe { SetWindowLongPtrW(window, MESSAGE_RESULT, brush) };
+            1
+        }
         _ => 0,
     }
+}
+
+/// Draws a button or a toggle dark when Windows asks how to draw it. True when it was drawn and Windows' own drawing is
+/// to be skipped.
+fn draw_dark_button(state: &State, window: HWND, lparam: LPARAM) -> bool {
+    // SAFETY: for WM_NOTIFY `lparam` points to the header Windows filled for the notice.
+    let Some(header) = (unsafe { ptr::with_exposed_provenance::<NMHDR>(lparam.0.cast_unsigned()).as_ref() }) else {
+        return false;
+    };
+    let is_button = header.code == NM_CUSTOMDRAW
+        && state.controls.borrow().iter().any(|&(control, kind)| {
+            control == header.hwndFrom
+                && matches!(kind, ItemKind::Button | ItemKind::DefaultButton | ItemKind::Toggle(_))
+        });
+    if !is_button {
+        return false;
+    }
+    // SAFETY: a button's custom-draw notice is a whole `NMCUSTOMDRAW`, which starts with the header.
+    let Some(request) = (unsafe { ptr::with_exposed_provenance::<NMCUSTOMDRAW>(lparam.0.cast_unsigned()).as_ref() })
+    else {
+        return false;
+    };
+    if request.dwDrawStage != CDDS_PREPAINT {
+        return false;
+    }
+    // SAFETY: the button is alive; BM_GETCHECK takes no arguments.
+    let on = unsafe { SendMessageW(header.hwndFrom, BM_GETCHECK, None, None) }.0 == 1;
+    dark::draw_button(request, on);
+    // SAFETY: the window is alive; the answer tells Windows the button is drawn.
+    unsafe { SetWindowLongPtrW(window, MESSAGE_RESULT, isize::try_from(CDRF_SKIPDEFAULT).unwrap_or(4)) };
+    true
 }
 
 fn command(state: &State, wparam: WPARAM) {
@@ -1138,7 +1201,7 @@ fn draw_swatch(state: &State, item: &DRAWITEMSTRUCT) {
     unsafe {
         // The usual black frame would vanish on the dark background, around a black swatch most of all.
         let frame = if state.dark.get() {
-            state.dark_brushes.frame
+            state.dark_brushes.border
         } else {
             GetSysColorBrush(COLOR_WINDOWFRAME)
         };

@@ -3,16 +3,17 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{COLORREF, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    COLOR_WINDOWFRAME, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW, DeleteDC, DeleteObject, GetDC,
-    GetObjectW, GetPixel, GetSysColor, GetTextMetricsW, HGDIOBJ, LOGBRUSH, MapWindowPoints, PatBlt, ReleaseDC,
-    SelectObject, TEXTMETRICW, WHITENESS,
+    ANTIALIASED_QUALITY, COLOR_WINDOWFRAME, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW, DeleteDC,
+    DeleteObject, GetDC, GetObjectW, GetPixel, GetSysColor, GetTextMetricsW, HGDIOBJ, LOGBRUSH, MapWindowPoints,
+    PatBlt, ReleaseDC, SelectObject, TEXTMETRICW, WHITENESS,
 };
+use windows::Win32::UI::Controls::{CDDS_PREPAINT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_ESCAPE, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, CB_SETITEMHEIGHT, GetClientRect, GetDlgItem, GetWindowRect, PRF_CLIENT, PRF_ERASEBKGND, PostMessageW,
-    SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_CLOSE, WM_COMMAND, WM_CTLCOLORDLG, WM_DPICHANGED,
-    WM_GETFONT, WM_KEYDOWN, WM_PRINTCLIENT, WM_SETFONT,
+    BN_CLICKED, CB_SETITEMHEIGHT, GetClientRect, GetDlgItem, GetWindowRect, PRF_CLIENT, PRF_ERASEBKGND, PRF_NONCLIENT,
+    PostMessageW, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_CLOSE, WM_COMMAND, WM_CTLCOLORDLG,
+    WM_DPICHANGED, WM_GETFONT, WM_KEYDOWN, WM_NOTIFY, WM_PRINT, WM_PRINTCLIENT, WM_SETFONT,
 };
 
 use super::dark::is_light;
@@ -675,7 +676,10 @@ fn a_dark_dialog_frames_its_swatches_in_grey() {
 
     // SAFETY: reading a system colour has no preconditions.
     assert_eq!(light, unsafe { GetSysColor(COLOR_WINDOWFRAME) });
-    assert_eq!(dark, 0x00A0_A0A0, "a black swatch still shows on the dark background");
+    assert_eq!(
+        dark, DARK_BORDER,
+        "edged like every field, which still sets a black swatch apart"
+    );
 }
 
 #[test]
@@ -936,4 +940,162 @@ fn a_drop_down_list_keeps_the_fields_height_through_a_theme_change() {
     for (choice, edit) in [dark, light] {
         assert_eq!((choice.top, choice.bottom), (edit.top, edit.bottom));
     }
+}
+
+/// The dark border every field and button gets, as a `COLORREF`.
+const DARK_BORDER: u32 = 0x003F_3F3F;
+const DARK_FIELD: u32 = 0x002B_2B2B;
+
+/// The colour control `id` paints at `(x, y)` of its whole window, frame included, when asked to print itself.
+fn printed_frame_pixel(dialog: &Dialog, id: u16, (x, y): (i32, i32)) -> u32 {
+    let outer = outer_rect(dialog, id);
+    // SAFETY: the dialog and control are live; the device context and bitmap are made, used, and freed here.
+    unsafe {
+        let control = GetDlgItem(Some(dialog.window), i32::from(id)).unwrap();
+        let screen = GetDC(None);
+        let memory = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, outer.right - outer.left, outer.bottom - outer.top);
+        ReleaseDC(None, screen);
+        let before = SelectObject(memory, bitmap.into());
+        PatBlt(
+            memory,
+            0,
+            0,
+            outer.right - outer.left,
+            outer.bottom - outer.top,
+            WHITENESS,
+        )
+        .unwrap();
+        SendMessageW(
+            control,
+            WM_PRINT,
+            Some(WPARAM(memory.0.expose_provenance())),
+            Some(LPARAM((PRF_NONCLIENT | PRF_CLIENT | PRF_ERASEBKGND) as isize)),
+        );
+        let colour = GetPixel(memory, x, y).0;
+        SelectObject(memory, before);
+        DeleteObject(bitmap.into()).unwrap();
+        DeleteDC(memory).unwrap();
+        colour
+    }
+}
+
+#[test]
+fn a_dark_field_has_a_muted_border_around_the_field_colour() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = Dialog::open(&window, &field_row_template()).unwrap();
+    let middle = (outer_rect(&dialog, FIELD_EDIT).right - outer_rect(&dialog, FIELD_EDIT).left) / 2;
+
+    let light = printed_frame_pixel(&dialog, FIELD_EDIT, (middle, 0));
+    dialog.set_dark(true);
+
+    for id in [FIELD_EDIT, FIELD_KEYS] {
+        assert_eq!(
+            printed_frame_pixel(&dialog, id, (middle, 0)),
+            DARK_BORDER,
+            "field {id}'s border"
+        );
+        assert_eq!(
+            printed_frame_pixel(&dialog, id, (middle, 2)),
+            DARK_FIELD,
+            "field {id}'s room above its text"
+        );
+    }
+    assert_ne!(light, DARK_BORDER, "a light field keeps Windows' border");
+}
+
+#[test]
+fn a_dark_drop_down_list_has_the_same_muted_border() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = Dialog::open(&window, &field_row_template()).unwrap();
+
+    let light = printed_pixel(&dialog, FIELD_CHOICE, (20, 0));
+    dialog.set_dark(true);
+    let dark = printed_pixel(&dialog, FIELD_CHOICE, (20, 0));
+
+    assert_eq!(dark, DARK_BORDER);
+    assert_ne!(light, DARK_BORDER);
+}
+
+/// What the dialog answers when Windows asks how to draw button `id`, and the colours it drew at the top edge and just
+/// inside the left edge.
+fn custom_drawn(dialog: &Dialog, id: u16) -> (isize, u32, u32) {
+    let outer = outer_rect(dialog, id);
+    let (width, height) = (outer.right - outer.left, outer.bottom - outer.top);
+    // SAFETY: the dialog and control are live; the device context and bitmap are made, used, and freed here; the
+    // request is a live local for the call.
+    unsafe {
+        let control = GetDlgItem(Some(dialog.window), i32::from(id)).unwrap();
+        let screen = GetDC(None);
+        let memory = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, width, height);
+        ReleaseDC(None, screen);
+        let before = SelectObject(memory, bitmap.into());
+        PatBlt(memory, 0, 0, width, height, WHITENESS).unwrap();
+        let request = NMCUSTOMDRAW {
+            hdr: NMHDR {
+                hwndFrom: control,
+                idFrom: usize::from(id),
+                code: NM_CUSTOMDRAW,
+            },
+            dwDrawStage: CDDS_PREPAINT,
+            hdc: memory,
+            rc: RECT {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+            },
+            ..NMCUSTOMDRAW::default()
+        };
+        let answer = SendMessageW(
+            dialog.window,
+            WM_NOTIFY,
+            Some(WPARAM(usize::from(id))),
+            Some(LPARAM(ptr::from_ref(&request).expose_provenance().cast_signed())),
+        )
+        .0;
+        let (edge, fill) = (GetPixel(memory, width / 2, 0).0, GetPixel(memory, 3, height / 2).0);
+        SelectObject(memory, before);
+        DeleteObject(bitmap.into()).unwrap();
+        DeleteDC(memory).unwrap();
+        (answer, edge, fill)
+    }
+}
+
+#[test]
+fn a_dark_dialog_draws_its_buttons_with_a_muted_border_and_shows_a_toggle_that_is_on() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = Dialog::open(&window, &toggle_template()).unwrap();
+
+    let light = custom_drawn(&dialog, OK);
+    dialog.set_dark(true);
+    dialog.set_checked(BOLD, true);
+    let (ok, bold, italic) = (
+        custom_drawn(&dialog, OK),
+        custom_drawn(&dialog, BOLD),
+        custom_drawn(&dialog, ITALIC),
+    );
+
+    assert_eq!(light.0, 0, "Windows draws a light button");
+    assert_eq!((ok.0, ok.1), (4, DARK_BORDER), "skip Windows' drawing; a muted border");
+    assert_eq!((bold.1, italic.1), (DARK_BORDER, DARK_BORDER));
+    assert_ne!(bold.2, italic.2, "B is on, I is not");
+}
+
+#[test]
+fn a_dark_hotkey_field_draws_its_text_with_grey_smoothing() {
+    let window = MessageWindow::create().unwrap();
+    let dialog = open_with(&window);
+
+    let light = dialog.font_of(KEYS).unwrap().lfQuality;
+    dialog.set_dark(true);
+    let dark = dialog.font_of(KEYS).unwrap().lfQuality;
+    dialog.set_dark(false);
+    let light_again = dialog.font_of(KEYS).unwrap().lfQuality;
+
+    // Coloured edges of ClearType text would come out in other colours once the field is turned light on dark.
+    assert_eq!(dark, ANTIALIASED_QUALITY);
+    assert_ne!(light, ANTIALIASED_QUALITY);
+    assert_eq!(light_again, light);
 }
