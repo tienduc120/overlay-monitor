@@ -1,3 +1,0 @@
-enforcer = "gates"
-contains = "source-inline-tests"
-doc = "unit tests live in a sibling tests.rs"

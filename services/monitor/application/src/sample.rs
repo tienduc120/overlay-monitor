@@ -1,8 +1,9 @@
 use std::error::Error;
+use std::fmt;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use monitor_domain::{Layout, Sample, Snapshot, Sticks, clamp_interval};
+use monitor_domain::{Layout, Reading, Sample, Snapshot, Sticks, clamp_interval};
 use platform_clock::{Clock, Timestamp};
 
 use crate::settings::layout_of;
@@ -96,6 +97,15 @@ pub struct Sampler<C> {
     outcomes: Outcomes,
 }
 
+impl<C> fmt::Debug for Sampler<C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sampler")
+            .field("layout", &self.layout)
+            .field("snapshot", &self.snapshot)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What each sensor's last read said, for the report.
 #[derive(Default)]
 struct Outcomes {
@@ -139,12 +149,15 @@ impl<C: Clock> Sampler<C> {
             self.sensors.gpu_temp = pair.temp;
             self.gpu.clone_from(&settings.gpu);
             // The old adapter's numbers must not show under the new one.
-            let snapshot = &mut self.snapshot;
-            snapshot.gpu_load = None;
-            snapshot.gpu_temp = None;
-            snapshot.gpu_fan_rpm = None;
-            snapshot.gpu_memory_mhz = None;
-            snapshot.gpu_video_load = None;
+            for reading in [
+                Reading::GpuLoad,
+                Reading::GpuTemp,
+                Reading::GpuFanRpm,
+                Reading::GpuMemoryMhz,
+                Reading::GpuVideoLoad,
+            ] {
+                self.snapshot.set(reading, None);
+            }
             self.outcomes.gpu_load = Outcome::NotYet;
             self.outcomes.gpu_temp = Outcome::NotYet;
         }
@@ -155,69 +168,69 @@ impl<C: Clock> Sampler<C> {
         let now = self.clock.now();
         let (sensors, snapshot) = (&mut self.sensors, &mut self.snapshot);
         let outcome = update(
-            &mut snapshot.fps,
+            snapshot,
+            Reading::Fps,
             &mut self.outcomes.fps,
-            "fps",
             sensors.fps.as_mut(),
             now,
         );
         if let Some(extras) = extras_after(outcome, sensors.fps.as_ref()) {
-            set_extra(&mut snapshot.worst_frame_ms, extras.worst_frame_ms, now);
+            set_extra(snapshot, Reading::WorstFrameMs, extras.worst_frame_ms, now);
         }
         update(
-            &mut snapshot.cpu_load,
+            snapshot,
+            Reading::CpuLoad,
             &mut self.outcomes.cpu_load,
-            "cpu_load",
             sensors.cpu_load.as_mut(),
             now,
         );
         update(
-            &mut snapshot.cpu_temp,
+            snapshot,
+            Reading::CpuTemp,
             &mut self.outcomes.cpu_temp,
-            "cpu_temp",
             sensors.cpu_temp.as_mut(),
             now,
         );
         let outcome = update(
-            &mut snapshot.gpu_load,
+            snapshot,
+            Reading::GpuLoad,
             &mut self.outcomes.gpu_load,
-            "gpu_load",
             sensors.gpu_load.as_mut(),
             now,
         );
         if let Some(extras) = extras_after(outcome, sensors.gpu_load.as_ref()) {
-            set_extra(&mut snapshot.gpu_video_load, extras.gpu_video_load, now);
+            set_extra(snapshot, Reading::GpuVideoLoad, extras.gpu_video_load, now);
         }
         let outcome = update(
-            &mut snapshot.gpu_temp,
+            snapshot,
+            Reading::GpuTemp,
             &mut self.outcomes.gpu_temp,
-            "gpu_temp",
             sensors.gpu_temp.as_mut(),
             now,
         );
         if let Some(extras) = extras_after(outcome, sensors.gpu_temp.as_ref()) {
-            set_extra(&mut snapshot.gpu_fan_rpm, extras.gpu_fan_rpm, now);
-            set_extra(&mut snapshot.gpu_memory_mhz, extras.gpu_memory_mhz, now);
+            set_extra(snapshot, Reading::GpuFanRpm, extras.gpu_fan_rpm, now);
+            set_extra(snapshot, Reading::GpuMemoryMhz, extras.gpu_memory_mhz, now);
         }
         let outcome = update(
-            &mut snapshot.memory_load,
+            snapshot,
+            Reading::MemoryLoad,
             &mut self.outcomes.memory_load,
-            "memory_load",
             sensors.memory_load.as_mut(),
             now,
         );
         if let Some(extras) = extras_after(outcome, sensors.memory_load.as_ref()) {
-            set_extra(&mut snapshot.memory_used_gb, extras.memory_used_gb, now);
+            set_extra(snapshot, Reading::MemoryUsedGb, extras.memory_used_gb, now);
         }
         let outcome = update(
-            &mut snapshot.memory_temp,
+            snapshot,
+            Reading::MemoryTemp,
             &mut self.outcomes.memory_temp,
-            "memory_temp",
             sensors.memory_temp.as_mut(),
             now,
         );
         if let Some(extras) = extras_after(outcome, sensors.memory_temp.as_ref()) {
-            snapshot.memory_sticks = extras.stick_celsius.map(|celsius| Sticks { celsius, at: now });
+            snapshot.set_memory_sticks(extras.stick_celsius.map(|celsius| Sticks::new(celsius, now)));
         }
         self.render_at(now)
     }
@@ -261,55 +274,62 @@ impl<C: Clock> Sampler<C> {
     }
 
     fn extras_report(&self) -> [ReadingReport; 6] {
-        let (snapshot, now, window) = (&self.snapshot, self.clock.now(), self.layout.interval.saturating_mul(3));
-        let number = |reading, sample: Option<Sample>| {
-            let value = sample.filter(|s| now.duration_since(s.at) <= window).map(|s| s.value);
-            extra(reading, value.map(|value| format!("{value:.1}")))
+        let (snapshot, now, window) = (
+            &self.snapshot,
+            self.clock.now(),
+            self.layout.interval().saturating_mul(3),
+        );
+        let number = |name, reading| {
+            let value = snapshot
+                .get(reading)
+                .filter(|s| now.duration_since(s.at()) <= window)
+                .map(Sample::value);
+            extra(name, value.map(|value| format!("{value:.1}")))
         };
         let sticks = snapshot
-            .memory_sticks
-            .as_ref()
-            .filter(|s| now.duration_since(s.at) <= window && !s.celsius.is_empty())
+            .memory_sticks()
+            .filter(|s| now.duration_since(s.at()) <= window && !s.celsius().is_empty())
             .map(|s| {
-                s.celsius
+                s.celsius()
                     .iter()
                     .map(|c| format!("{c:.1}"))
                     .collect::<Vec<_>>()
                     .join("/")
             });
         [
-            number("Worst frame (ms)", snapshot.worst_frame_ms),
-            number("GPU fan (rpm)", snapshot.gpu_fan_rpm),
-            number("GPU VRAM clock (MHz)", snapshot.gpu_memory_mhz),
-            number("GPU video load", snapshot.gpu_video_load),
-            number("Memory used (GB)", snapshot.memory_used_gb),
+            number("Worst frame (ms)", Reading::WorstFrameMs),
+            number("GPU fan (rpm)", Reading::GpuFanRpm),
+            number("GPU VRAM clock (MHz)", Reading::GpuMemoryMhz),
+            number("GPU video load", Reading::GpuVideoLoad),
+            number("Memory used (GB)", Reading::MemoryUsedGb),
             extra("Memory sticks (°C)", sticks),
         ]
     }
 
     pub fn interval(&self) -> Duration {
-        self.layout.interval.unsigned_abs()
+        self.layout.interval().unsigned_abs()
     }
 }
 
 fn layout_for(settings: &Settings) -> Layout {
-    let mut layout = layout_of(settings);
-    layout.interval = clamp_interval(layout.interval);
-    layout
+    let layout = layout_of(settings);
+    let interval = clamp_interval(layout.interval());
+    layout.with_interval(interval)
 }
 
 /// `Unavailable` clears the reading; a failed or non-finite read keeps the previous sample until it is stale.
 fn update(
-    slot: &mut Option<Sample>,
+    snapshot: &mut Snapshot,
+    slot: Reading,
     said: &mut Outcome,
-    reading: &str,
     sensor: &mut dyn Sensor,
     now: Timestamp,
 ) -> ReadEffect {
+    let reading = log_name(slot);
     match sensor.read() {
         Ok(value) if value.is_finite() => {
             remember(said, Outcome::Value(value), reading);
-            *slot = Some(Sample { value, at: now });
+            snapshot.set(slot, Some(Sample::new(value, now)));
             ReadEffect::Fresh
         }
         Ok(value) => {
@@ -323,7 +343,7 @@ fn update(
         }
         Err(ReadError::Unavailable(reason)) => {
             remember(said, Outcome::Unavailable(reason), reading);
-            *slot = None;
+            snapshot.set(slot, None);
             ReadEffect::Cleared
         }
         Err(e @ ReadError::Failed(_)) => {
@@ -331,6 +351,24 @@ fn update(
             tracing::debug!(error = ?e, reading, "read failed, keeping the previous sample");
             ReadEffect::Kept
         }
+    }
+}
+
+/// What a log line calls a reading.
+const fn log_name(reading: Reading) -> &'static str {
+    match reading {
+        Reading::Fps => "fps",
+        Reading::WorstFrameMs => "worst_frame_ms",
+        Reading::CpuLoad => "cpu_load",
+        Reading::CpuTemp => "cpu_temp",
+        Reading::GpuLoad => "gpu_load",
+        Reading::GpuTemp => "gpu_temp",
+        Reading::GpuFanRpm => "gpu_fan_rpm",
+        Reading::GpuMemoryMhz => "gpu_memory_mhz",
+        Reading::GpuVideoLoad => "gpu_video_load",
+        Reading::MemoryLoad => "memory_load",
+        Reading::MemoryUsedGb => "memory_used_gb",
+        Reading::MemoryTemp => "memory_temp",
     }
 }
 
@@ -366,8 +404,9 @@ fn extra(reading: &'static str, text: Option<String>) -> ReadingReport {
     }
 }
 
-fn set_extra(slot: &mut Option<Sample>, value: Option<f64>, now: Timestamp) {
-    *slot = value.filter(|v| v.is_finite()).map(|value| Sample { value, at: now });
+fn set_extra(snapshot: &mut Snapshot, slot: Reading, value: Option<f64>, now: Timestamp) {
+    let sample = value.filter(|v| v.is_finite()).map(|value| Sample::new(value, now));
+    snapshot.set(slot, sample);
 }
 
 #[cfg(test)]

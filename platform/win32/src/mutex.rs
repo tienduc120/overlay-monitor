@@ -41,9 +41,15 @@ impl GlobalMutex {
             // A vendor service may have made it with an ACL that lets others only wait on it and release it.
             Err(denied) if denied.code() == ERROR_ACCESS_DENIED.to_hresult() => {
                 // SAFETY: `wide` is NUL-terminated and outlives the call.
-                unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE | MUTEX_MODIFY_STATE, false, PCWSTR(wide.as_ptr())) }
-                    // The refusal that sent us here is the more useful one when the open fails too.
-                    .map_err(|_open_failed| denied)?
+                unsafe {
+                    OpenMutexW(
+                        SYNCHRONIZATION_SYNCHRONIZE | MUTEX_MODIFY_STATE,
+                        false,
+                        PCWSTR(wide.as_ptr()),
+                    )
+                }
+                // The refusal that sent us here is the more useful one when the open fails too.
+                .map_err(|_open_failed| denied)?
             }
             Err(other) => return Err(other),
         };

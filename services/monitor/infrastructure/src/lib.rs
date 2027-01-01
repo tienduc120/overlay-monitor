@@ -27,7 +27,8 @@ pub use ryzen::RyzenTemperature;
 pub use settings_file::{TomlSettingsStore, settings_path};
 pub use spd5118::Ddr5Temperature;
 pub use startup_task::{
-    FROM_TASK_ARG, SET_TASK_ARG, SchtasksStartup, USER_ARG, parse_task_arg, task_arg, task_xml, utf16_with_bom,
+    FROM_TASK_ARG, SET_TASK_ARG, SchtasksStartup, USER_ARG, UnknownTask, parse_task_arg, task_arg, task_xml,
+    utf16_with_bom,
 };
 pub use system_info::{WindowsSystemInfo, windows_name};
 pub use unavailable::{UnavailableSensor, or_unavailable};

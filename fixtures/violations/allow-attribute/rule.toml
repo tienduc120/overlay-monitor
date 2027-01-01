@@ -1,3 +1,0 @@
-enforcer = "clippy"
-contains = "clippy::allow_attributes"
-doc = "suppress with #[expect], which fails once unneeded"

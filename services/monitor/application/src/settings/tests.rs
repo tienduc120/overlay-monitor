@@ -125,6 +125,22 @@ fn normalizing_clamps_the_interval_and_the_style() {
 }
 
 #[test]
+fn normalizing_keeps_each_colour_where_it_was() {
+    let style = StyleSettings {
+        text_rgb: 1,
+        outline_rgb: 2,
+        background_rgb: 3,
+        ..Settings::default().style
+    };
+    let settings = Settings {
+        style: style.clone(),
+        ..Settings::default()
+    };
+
+    assert_eq!(settings.normalized(MemoryKind::Ddr5).style, style);
+}
+
+#[test]
 fn an_invalid_or_repeated_shortcut_falls_back_to_the_defaults() {
     let s = Settings {
         show_hide: keys("cs", 0x20),

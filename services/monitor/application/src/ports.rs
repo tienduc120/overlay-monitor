@@ -1,4 +1,5 @@
 use crate::APP_NAME;
+use std::fmt;
 
 /// Why a sensor could not give a number.
 #[derive(Debug, thiserror::Error)]
@@ -44,6 +45,12 @@ pub struct GpuPair {
     pub temp: Box<dyn Sensor>,
 }
 
+impl fmt::Debug for GpuPair {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GpuPair").finish_non_exhaustive()
+    }
+}
+
 /// Opens the sensors of a GPU by name, so the sampler can follow the adapter the settings choose.
 pub trait GpuSensors: Send {
     /// The adapter named `name`, or the default one when `name` is `None` or unknown.
@@ -59,6 +66,12 @@ pub struct Sensors {
     pub gpu_temp: Box<dyn Sensor>,
     pub memory_load: Box<dyn Sensor>,
     pub memory_temp: Box<dyn Sensor>,
+}
+
+impl fmt::Debug for Sensors {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sensors").finish_non_exhaustive()
+    }
 }
 
 /// Whether the app starts when the user signs in to Windows.

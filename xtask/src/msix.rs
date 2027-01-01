@@ -40,13 +40,11 @@ pub(crate) fn run(root: &Path, exe: Option<&Path>, register: bool, out: &mut imp
         );
     }
     let modules = exe.with_file_name("modules");
-    let present: Vec<String> = fs::read_dir(&modules)
-        .map(|entries| {
-            entries
-                .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-                .collect()
-        })
-        .unwrap_or_default();
+    let present: Vec<String> = fs::read_dir(&modules).map_or_default(|entries| {
+        entries
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .collect()
+    });
     let missing = missing_modules(&present);
     if !missing.is_empty() {
         bail!(

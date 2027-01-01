@@ -5,6 +5,7 @@ use platform_win32::placement::MonitorPlacement;
 use platform_win32::text::TextStyle;
 
 /// The overlay window, showing the sampler's frames.
+#[derive(Debug)]
 pub struct OverlayView {
     window: OverlayWindow,
     /// What the window shows now, so an unchanged frame is not drawn again.

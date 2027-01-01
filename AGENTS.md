@@ -7,7 +7,7 @@ The decisions behind it: [docs/adr/](docs/adr/README.md). What is deliberately n
 ## How to work
 
 - **Red, then green.** Write the failing test, run that crate's tests and watch it go red for the right reason, make it pass, run them again: `cargo nextest run -p <crate>`. Between steps that is the only check you run.
-- **The hooks run the gates.** The pre-commit hook runs `cargo xtask verify`, the pre-push hook and CI run `--full`, and a rejected commit names exactly what to fix. Run `verify` by hand only to read a failure in full (the logs are in `.xtask/logs`).
+- **The hooks run the gates.** The pre-commit hook runs `cargo xtask verify --quick`, the pre-push hook and CI run `cargo xtask verify`, and a rejected commit names exactly what to fix. Run `verify` by hand only to read a failure in full (the logs are in `.xtask/logs`).
 - **Write Rust-shaped code**, idiomatic to Rust rather than ported line by line from another language. For an idiom you are unsure of, read the [Microsoft Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/agents/all.txt).
 
 ## Commands
@@ -17,7 +17,7 @@ Run from the repository root. There is no Make; `cargo xtask` is the command sur
 | Need | Command |
 | --- | --- |
 | Tests (the TDD loop) | `cargo nextest run -p <crate>` (never `cargo test`: it has no per-test timeout; nextest kills a test after two minutes) |
-| Run the gates (hooks and CI do this) | `cargo xtask verify`; `--full` adds cargo-deny, unused dependencies, docs, and the rules proof |
+| Run the gates (hooks and CI do this) | `cargo xtask verify`; `--quick` runs only format, the layer, manifest, and source rules, and spelling |
 | Prove every rule fires on its fixture | `cargo xtask rules` |
 | Check the toolchain and pinned tools | `cargo xtask doctor` (prints the install command for anything missing) |
 | Install the git hooks (once per clone) | `lefthook install` |
@@ -32,12 +32,12 @@ Run from the repository root. There is no Make; `cargo xtask` is the command sur
 - **Test first.** No production code without a test that failed first, for the right reason. Unit tests live in a sibling file (`#[cfg(test)] mod tests;` next to `<module>/tests.rs`), never inline. Follow the `writing-rust-tests` skill.
 - **Errors are typed values owned by the layer that raises them.** `Result<T, E>` with a `thiserror` enum per operation; never panic for an expected failure; keep the cause as `#[source]`; only `interfaces` maps an outcome to a status, with an exhaustive `match`. `anyhow` is for the tool only. Follow the `handling-errors` skill (ADR-0011).
 - **Threads only through `std::thread::scope`; no async runtime (ADR-0014).** Time only through `platform-clock`. clippy refuses `std::thread::spawn`, `std::thread::sleep`, `SystemTime::now`, `std::env::var`, and `std::process::exit` everywhere else (ADR-0009, ADR-0017).
-- **`unsafe` only in `platform-win32` (ADR-0012).** Wrap each call in a safe function with a `// SAFETY:` comment; the `source-unsafe-scope` rule refuses an `unsafe_code` expectation anywhere else.
+- **`unsafe` only in `platform-win32` (ADR-0012).** Wrap each call in a safe function with a `// SAFETY:` comment; the `unsafe-scope` rule refuses whatever lowers `unsafe_code` anywhere else.
 - **Suppress a lint only with `#[expect(lint, reason = "...")]` on the one item that needs it.** `#[allow]` and crate-wide `#![allow]` are refused. A suppression is debt: say so to the user.
 - **A new dependency is a decision, not an edit.** Versions live once in the root `Cargo.toml` (`[workspace.dependencies]`), which is protected; a member writes `{ workspace = true }`. Propose it with an ADR, and credit it in the README.
-- **Never weaken a gate to make a change pass.** `Cargo.toml`, `clippy.toml`, `architecture.toml`, `deny.toml`, the other root configs, `xtask/src/gates`, and `fixtures/` are the rules that judge you: change them only with the user's explicit approval. Fix the cause instead.
-- **Every rule has a fixture.** A new or changed rule gets a violation fixture in `fixtures/violations/<id>/` with a `rule.toml` naming its enforcer (`clippy` or `gates`) and the text it must report, and `cargo xtask rules` must stay green. The clean twin in `fixtures/clean/` must stay free of findings.
-- **Never bypass git hooks** (`--no-verify`, `LEFTHOOK=0`). `lefthook.yml` runs `verify` before each commit, `commitmsg` on the message, and `verify --full` before a push.
+- **Never weaken a gate to make a change pass.** `Cargo.toml`, `clippy.toml`, `architecture.toml`, `deny.toml`, the other root configs, and `fixtures/` are the rules that judge you: change them only with the user's explicit approval. Fix the cause instead.
+- **Every rule has a fixture.** The gates and the fixtures that prove them come from [rust-base](https://github.com/tienduc120/rust-base) by version (ADR-0025): change a shared rule there, then move the tag in the root `Cargo.toml`. A rule of this repository's own gets a violation fixture in `fixtures/violations/<id>/` with a `rule.toml` naming its enforcer and the text it must report. `cargo xtask rules` must stay green.
+- **Never bypass git hooks** (`--no-verify`, `LEFTHOOK=0`). `lefthook.yml` runs `verify --quick` before each commit, `commitmsg` on the message, and `verify` before a push.
 - **A `refactor:` commit may only add tests**, never change an existing test line (the commit-msg hook enforces it): a changed expectation means behaviour changed, so it is a `fix:` or `feat:`.
 - **Evidence, not claims.** "Tests pass" means you ran them and saw the result. Name every step you skipped and why.
 - **Comments say why**, never what, and stay short. Conventional Commits: `type(scope): subject`, imperative, lowercase, at most 72 characters.
@@ -67,21 +67,27 @@ Enforced, each with a fixture:
 
 - **Layer rules** (`cargo xtask verify`, `architecture.toml`): the table above, `#![no_std]` in the domain, and every crate under `services/<svc>/<layer>`, `platform/<name>`, or `xtask`.
 - **Manifest policy**: `[lints] workspace = true`, package fields inherited from the workspace, the package named after where it lives, external versions only from the workspace.
-- **Source rules** (syn): aggregate shape, `restore` only in infrastructure, no `extern crate std` in a `no_std` crate, no inline test modules, no crate-wide `#![allow]`, and `source-unsafe-scope` (an `unsafe_code` expectation outside `platform-win32`).
+- **Source rules** (syn): aggregate shape, `restore` only in infrastructure, no `extern crate std` in a `no_std` crate, no inline test modules, no crate-wide `#![allow]`, no `#[path]`, no mutable statics, domain values with private fields, error messages that start lowercase, log values as fields, and `unsafe-scope` (`unsafe_code` lowered outside `platform-win32`).
 - **Lints** (`Cargo.toml`, `clippy.toml`): clippy `all` and `pedantic` at deny, plus picked restriction lints: no `unwrap`/`expect`/`panic`/`todo`/indexing outside tests, no `println!`, no `mod.rs`, no wildcard arm on an enum, no `#[allow]`, no `unsafe` outside `platform-win32`, functions under 80 lines, and the bans listed under Hard rules.
-- **Supply chain** (`deny.toml`, in `verify --full`): permissive licenses only, advisories, crates.io only, and banned crates (`anyhow` outside the tool, `async-trait`, `lazy_static`, `openssl`, deprecated YAML crates).
+- **Supply chain** (`deny.toml`, in `verify`): permissive licenses only, advisories, crates.io and the rust-base repository only, and banned crates (`anyhow` outside the tool, `async-trait`, `lazy_static`, `openssl`, deprecated YAML crates).
 - **Tests**: nextest fails a test after two minutes and fails one that leaks a child process.
 
 ## Agent guard
 
-In Claude Code, `.claude/settings.json` runs `cargo xtask hook` before every edit and shell command and refuses, with a reason you can act on:
+In Claude Code, `.claude/settings.json` runs `cargo xtask hook` before every edit and shell command.
 
-- changing a committed rule file (the root configs, `.github/`, `.claude/settings.json`, `xtask/src/gates`, `fixtures/`, `LICENSE`). New files are always allowed, so adding a fixture or a gate is fine; protection starts once a file is committed.
+It asks the user, in Claude Code's permission prompt, before:
+
+- changing a committed rule file (the root configs, `.github/`, `.claude/settings.json`, `fixtures/`, `LICENSE`), by an edit or through the shell. New files are always allowed, so adding a fixture or a gate is fine; protection starts once a file is committed.
+
+It refuses outright, with a reason you can act on:
+
 - skipping the git hooks: `--no-verify`, `git commit -n`, `LEFTHOOK=0`, `core.hooksPath`, `lefthook uninstall`.
-- writing, moving, or deleting a protected path through the shell.
-- commands that never return or move too much at once: `cargo test` (use nextest), `cargo run` of an `-api` or `-worker` binary in the foreground, `cargo watch`, a bare `cargo update`, `docker compose up` without `-d`, following logs, `tail -f`, `Get-Content -Wait`.
+- commands that never return or move too much at once: `cargo test` (use nextest), `cargo run` of the `-api` binary in the foreground, `cargo watch`, a bare `cargo update`, `docker compose up` without `-d`, following logs, `tail -f`, `Get-Content -Wait`.
 
-When you are blocked, fix the cause; do not look for another way to make the same change. If the rule really should change, ask the user: they approve by starting the session with `XTASK_ALLOW_PROTECTED=1`, which lifts only the protected-file block. The guard is a guard rail, not a security boundary: `CODEOWNERS`, the git hooks, and CI are the boundary, and other agents do not run these hooks (ADR-0005).
+The prompt is used only in the permission modes where Claude Code documents that it reaches the user (default, plan, auto). In `acceptEdits`, `bypassPermissions`, and `dontAsk` a protected change is refused instead; there, or for a session of many rule changes, the user starts the session with `XTASK_ALLOW_PROTECTED=1`, which lifts only the protected-file rule.
+
+When you are refused, fix the cause; do not look for another way to make the same change. Change a rule only when the user asked for it. The guard is a guard rail, not a security boundary: `CODEOWNERS`, the git hooks, and CI are the boundary, and other agents do not run these hooks (ADR-0005).
 
 ## Conventions not enforced by a tool
 
@@ -98,7 +104,7 @@ Grow this by correction: when any tool gets something wrong, add the line.
 - **`doc_markdown` wants backticks** around identifiers in doc comments, such as `no_std` or `CreateNote`.
 - **Cargo treats a `members` glob that matches nothing as a literal path** and fails to load the workspace.
 - **Tests that need admin are `#[ignore]`.** The owner runs them with `--run-ignored only` in an elevated terminal.
-- **A test never writes the system clipboard or registers the real Ctrl+Shift+O or Ctrl+Shift+L.** The hooks run every test on each commit, so either would hit the owner's desktop. A test that must write the clipboard is `#[ignore = "writes the system clipboard"]` and runs in the owner's ignored run; the `Ui` copies through `UiParts::clipboard`, which a test records; `rig` in `ui/tests.rs` swaps the real shortcuts for Ctrl+Alt+F20 and F21.
+- **A test never writes the system clipboard or registers the real Ctrl+Shift+O or Ctrl+Shift+L.** The pre-push hook runs every test, so either would hit the owner's desktop. A test that must write the clipboard is `#[ignore = "writes the system clipboard"]` and runs in the owner's ignored run; the `Ui` copies through `UiParts::clipboard`, which a test records; `rig` in `ui/tests.rs` swaps the real shortcuts for Ctrl+Alt+F20 and F21.
 - **The agent's shell cannot elevate.**
 - **Launch the app with `Start-Process`**, because the guard refuses `cargo run` of an `-api` binary in the foreground.
 - **On Windows, a tool installed mid-session is not on the shell's PATH.** In PowerShell, reload it: `$env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')`. In Git Bash use `/c/Users/...` paths, not `$USERPROFILE`.

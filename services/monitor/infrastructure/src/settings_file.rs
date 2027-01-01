@@ -233,7 +233,7 @@ struct PositionFile {
 }
 
 fn colour(text: Option<&str>, default: u32) -> u32 {
-    text.and_then(Rgb::parse_hex).map_or(default, |rgb| rgb.0)
+    text.and_then(Rgb::parse_hex).map_or(default, Rgb::value)
 }
 
 fn shortcut(text: Option<&str>, default: ShortcutKeys) -> ShortcutKeys {
@@ -359,10 +359,10 @@ impl SettingsFile {
                 size_pt: Some(Number::Fractional(widen(style.size_pt))),
                 bold: Some(style.bold),
                 italic: Some(style.italic),
-                text: Some(Rgb(style.text_rgb).hex()),
-                outline: Some(Rgb(style.outline_rgb).hex()),
+                text: Some(Rgb::new(style.text_rgb).hex()),
+                outline: Some(Rgb::new(style.outline_rgb).hex()),
                 outline_px: Some(Number::Fractional(widen(style.outline_px))),
-                background: Some(Rgb(style.background_rgb).hex()),
+                background: Some(Rgb::new(style.background_rgb).hex()),
                 background_opacity_percent: Some(Number::Whole(i64::from(style.background_opacity_percent))),
             },
             lines,

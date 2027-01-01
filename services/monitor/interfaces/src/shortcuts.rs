@@ -85,11 +85,11 @@ fn register_one(window: &MessageWindow, id: i32, what: &str, keys: ShortcutKeys)
     match Hotkey::register(window, id, hotkey_keys(keys)) {
         Ok(hotkey) => Some(hotkey),
         Err(HotkeyError::Taken) => {
-            tracing::warn!(%keys, "the {what} shortcut is taken by another program");
+            tracing::warn!(shortcut = what, %keys, "the shortcut is taken by another program");
             None
         }
         Err(error @ HotkeyError::Other(_)) => {
-            tracing::warn!(?error, %keys, "the {what} shortcut could not be registered");
+            tracing::warn!(?error, shortcut = what, %keys, "the shortcut could not be registered");
             None
         }
     }

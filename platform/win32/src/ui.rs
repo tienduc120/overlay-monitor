@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::fmt;
 use std::ptr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -73,6 +74,14 @@ pub struct MessageWindow {
     window: HWND,
     /// Read by the window procedure through the window's user data, so it lives until the window is destroyed.
     queue: Rc<Queue>,
+}
+
+impl fmt::Debug for MessageWindow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MessageWindow")
+            .field("window", &self.window)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The events the window procedure and the sinks have collected for the loop's handler.
@@ -374,6 +383,12 @@ fn end_session(window: HWND, queue: &Queue) {
 /// Where a window reports what the user did to it.
 pub struct EventSink {
     deliver: Box<dyn Fn(UiEvent)>,
+}
+
+impl fmt::Debug for EventSink {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EventSink").finish_non_exhaustive()
+    }
 }
 
 impl EventSink {

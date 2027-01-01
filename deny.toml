@@ -31,7 +31,7 @@ wildcards = "deny"
 allow-wildcard-paths = true
 highlight = "all"
 deny = [
-  { crate = "anyhow", wrappers = ["xtask"], reason = "errors are typed values owned by the layer that raises them (ADR-0011); anyhow is for the tool only" },
+  { crate = "anyhow", wrappers = ["xtask", "gates"], reason = "errors are typed values owned by the layer that raises them (ADR-0011); anyhow is for the tool only" },
   { crate = "async-trait", reason = "ports are plain fn and the app has no async code (ADR-0014)" },
   { crate = "lazy_static", wrappers = ["sharded-slab"], reason = "use std::sync::LazyLock; sharded-slab (under tracing-subscriber) predates it" },
   { crate = "serde_yaml", reason = "deprecated and unmaintained" },
@@ -44,3 +44,5 @@ deny = [
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# The checking tool, pinned by tag and by commit in Cargo.lock (ADR-0025).
+allow-git = ["https://github.com/tienduc120/rust-base"]

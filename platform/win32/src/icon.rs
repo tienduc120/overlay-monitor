@@ -62,6 +62,7 @@ pub fn pick_ico_image(ico: &[u8], wanted_px: u32) -> Option<&[u8]> {
 }
 
 /// An icon handle; dropping it frees the icon unless it is a stock one the system owns.
+#[derive(Debug)]
 pub struct Icon {
     handle: HICON,
     owned: bool,

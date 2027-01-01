@@ -1,3 +1,0 @@
-enforcer = "gates"
-contains = "source-aggregate"
-doc = "an aggregate has a typed id, new, and restore"

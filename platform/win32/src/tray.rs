@@ -1,7 +1,6 @@
 //! The notification-area icon: left-click and right-click reach the message window as [`crate::ui::UiEvent`]s.
 
 use std::cell::Cell;
-use std::mem::size_of;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::{
@@ -19,6 +18,7 @@ const ICON_ID: u32 = 1;
 
 /// The icon in the notification area; dropping it removes the icon. Drop it before the [`MessageWindow`] it reports
 /// to, as the shell finds the icon by that window.
+#[derive(Debug)]
 pub struct TrayIcon {
     window: HWND,
     tooltip: String,

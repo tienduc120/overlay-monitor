@@ -1,6 +1,5 @@
 //! Whether the process runs with administrator rights, and starting a program with them after the system's prompt.
 
-use std::mem::size_of;
 use std::path::Path;
 use std::time::Duration;
 

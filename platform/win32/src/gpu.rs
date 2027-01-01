@@ -61,8 +61,7 @@ fn describe(adapter: &Handle, luid: LUID) -> Result<GpuAdapter, Win32Error> {
     let name = registry
         .AdapterString
         .get(..name_len)
-        .map(String::from_utf16_lossy)
-        .unwrap_or_default();
+        .map_or_default(String::from_utf16_lossy);
     Ok(GpuAdapter {
         luid: luid_value(luid),
         name,

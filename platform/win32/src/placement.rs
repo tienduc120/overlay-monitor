@@ -1,8 +1,6 @@
 //! Where the overlay sits, as a monitor's device name and an offset inside it, so a place survives a restart and a
 //! changed monitor setup. The choice is plain numbers, testable without a desktop; the monitor list is Win32's.
 
-use std::mem::size_of;
-
 use windows::Win32::Foundation::{LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW};
 use windows::core::BOOL;

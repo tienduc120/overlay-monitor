@@ -176,7 +176,7 @@ fn a_failed_hub_read_after_the_scan_is_a_failed_read_that_keeps_the_hubs() {
 
 #[test]
 fn a_missing_module_file_is_unavailable_and_says_how_to_get_it() {
-    let reply = Ddr5Temperature::open(Path::new("no-such-dir"), &CpuVendor::Amd);
+    let reply = Ddr5Temperature::open(Path::new("no-such-dir"), CpuVendor::Amd);
 
     assert!(
         matches!(reply, Err(ReadError::Unavailable(ref why)) if why.contains("cargo xtask modules")),
@@ -191,7 +191,7 @@ fn modules() -> PathBuf {
 #[test]
 #[ignore = "needs PawnIO, DDR5 on an AMD board, and an elevated terminal"]
 fn the_hottest_ddr5_stick_reads_a_plausible_value() {
-    let mut sensor = Ddr5Temperature::open(&modules(), &CpuVendor::Amd).unwrap();
+    let mut sensor = Ddr5Temperature::open(&modules(), CpuVendor::Amd).unwrap();
     let t = sensor.read().unwrap();
     let details = sensor.details().unwrap();
     assert!(details.starts_with("SmbusPIIX4.bin; "), "{details}");
@@ -217,7 +217,7 @@ fn each_stick_is_reported_in_address_order() {
 #[test]
 #[ignore = "needs PawnIO, DDR5 on an Intel board, and an elevated terminal"]
 fn the_intel_board_ddr5_reads_a_plausible_value() {
-    let t = Ddr5Temperature::open(&modules(), &CpuVendor::Intel)
+    let t = Ddr5Temperature::open(&modules(), CpuVendor::Intel)
         .unwrap()
         .read()
         .unwrap();

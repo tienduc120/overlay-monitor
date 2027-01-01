@@ -1,3 +1,0 @@
-enforcer = "clippy"
-contains = "clippy::too_many_lines"
-doc = "a function past 80 lines does more than one thing"

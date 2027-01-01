@@ -1,8 +1,8 @@
 # Git hooks. Protected: never bypass with --no-verify, and never loosen a hook to make a change pass.
 pre-commit:
   jobs:
-    - name: verify
-      run: cargo xtask verify
+    - name: verify quick
+      run: cargo xtask verify --quick
 
 commit-msg:
   jobs:
@@ -11,5 +11,5 @@ commit-msg:
 
 pre-push:
   jobs:
-    - name: verify full
-      run: cargo xtask verify --full
+    - name: verify
+      run: cargo xtask verify

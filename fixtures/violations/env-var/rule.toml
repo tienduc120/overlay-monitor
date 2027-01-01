@@ -1,3 +1,0 @@
-enforcer = "clippy"
-contains = "disallowed method `std::env::var`"
-doc = "configuration is read once, in the composition root"

@@ -1,3 +1,0 @@
-enforcer = "clippy"
-contains = "disallowed method `std::thread::sleep`"
-doc = "no sleeping on nothing"

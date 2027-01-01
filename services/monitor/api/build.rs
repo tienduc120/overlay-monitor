@@ -5,7 +5,6 @@
 
 use std::path::PathBuf;
 
-#[path = "version_info.rs"]
 mod version_info;
 
 // clippy's print_stdout leaves build scripts alone, so only the environment reads need an expectation.

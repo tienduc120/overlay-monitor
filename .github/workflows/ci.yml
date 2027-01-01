@@ -1,4 +1,4 @@
-# Protected. The same `cargo xtask verify --full` the pre-push hook runs, so a bypassed hook still meets the gates.
+# Protected. The same `cargo xtask verify` the pre-push hook runs, so a bypassed hook still meets the gates.
 name: ci
 
 on:
@@ -40,12 +40,12 @@ jobs:
       # The versions `cargo xtask doctor` pins.
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
-          tool: cargo-nextest@0.9.151,cargo-deny@0.20.2,cargo-shear@1.14.0,typos@1.52.2
+          tool: cargo-nextest@0.9.155,cargo-deny@0.22.3,cargo-shear@1.14.1,typos@1.54.0
 
       # Format, layer rules, manifest policy, source rules, strict clippy, tests, spelling, cargo-deny, unused
       # dependencies, docs, and the proof that every rule fires on its fixture.
       - name: Verify
-        run: cargo xtask verify --full
+        run: cargo xtask verify
 
       - name: Commit messages
         if: github.event_name == 'pull_request'
@@ -75,6 +75,6 @@ jobs:
           persist-credentials: false
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
-          tool: zizmor@1.32.0
+          tool: zizmor@1.34.0
       - name: Audit the workflows
         run: zizmor --persona=regular .github/workflows

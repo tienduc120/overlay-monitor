@@ -8,9 +8,41 @@ use thiserror::Error;
 /// Which modifier keys a shortcut holds down.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
-    pub ctrl: bool,
-    pub shift: bool,
-    pub alt: bool,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+}
+
+impl Modifiers {
+    #[must_use]
+    pub const fn with_ctrl(self, ctrl: bool) -> Self {
+        Self { ctrl, ..self }
+    }
+
+    #[must_use]
+    pub const fn with_shift(self, shift: bool) -> Self {
+        Self { shift, ..self }
+    }
+
+    #[must_use]
+    pub const fn with_alt(self, alt: bool) -> Self {
+        Self { alt, ..self }
+    }
+
+    #[must_use]
+    pub const fn ctrl(self) -> bool {
+        self.ctrl
+    }
+
+    #[must_use]
+    pub const fn shift(self) -> bool {
+        self.shift
+    }
+
+    #[must_use]
+    pub const fn alt(self) -> bool {
+        self.alt
+    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]

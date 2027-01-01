@@ -1,5 +1,6 @@
 //! What the tray icon and the menus do to the overlay: a pure state machine, and the glue that applies its actions.
 
+use std::fmt;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -129,7 +130,7 @@ pub struct AdminEntry {
 }
 
 /// The menu both the tray icon and the overlay open.
-pub fn menu_items(state: &UiState, admin: AdminEntry) -> Vec<MenuItem> {
+pub fn menu_items(state: UiState, admin: AdminEntry) -> Vec<MenuItem> {
     let entry = |id: u16, text: &str, checked: bool| MenuItem {
         id,
         text: String::from(text),
@@ -242,6 +243,14 @@ pub struct UiParts {
     pub clipboard: Clipboard,
 }
 
+impl fmt::Debug for UiParts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UiParts")
+            .field("settings", &self.settings)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The UI thread's state: the overlay, the tray icon, the sampler's frames, and the settings.
 pub struct Ui {
     state: UiState,
@@ -275,6 +284,15 @@ pub struct Ui {
     clipboard: Clipboard,
     settings_window: Option<SettingsWindow>,
     about_window: Option<AboutWindow>,
+}
+
+impl fmt::Debug for Ui {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ui")
+            .field("state", &self.state)
+            .field("settings", &self.settings)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Ui {
@@ -412,7 +430,7 @@ impl Ui {
     /// Shows the menu and applies the command chosen from it, if any. Whatever window the user was in goes back in
     /// front once it closes, because showing the menu made this app's hidden window the foreground.
     fn choose_from_menu(&mut self, window: &MessageWindow, x: i32, y: i32) -> Flow {
-        let items = menu_items(&self.state, self.admin_entry());
+        let items = menu_items(self.state, self.admin_entry());
         let before = ForegroundWindow::current();
         let choice = show_popup_menu(window, &items, x, y);
         if restore_focus_after(choice)

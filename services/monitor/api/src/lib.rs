@@ -98,7 +98,7 @@ pub fn build_sensors(modules: &Path, gpu: GpuPair, frames: Arc<FrameCounter>) ->
         memory_load: Box::new(MemoryLoad::new()),
         memory_temp: reopening(|| PawnIoProbe.pawnio(), {
             let modules = modules.to_owned();
-            move || Ddr5Temperature::open(&modules, &cpu_vendor)
+            move || Ddr5Temperature::open(&modules, cpu_vendor)
         }),
     }
 }
@@ -107,8 +107,7 @@ pub fn build_sensors(modules: &Path, gpu: GpuPair, frames: Arc<FrameCounter>) ->
 fn detect_memory() -> Vec<u8> {
     let types = smbios_table()
         .inspect_err(|error| tracing::warn!(?error, "the SMBIOS table could not be read"))
-        .map(|table| memory_types(&table))
-        .unwrap_or_default();
+        .map_or_default(|table| memory_types(&table));
     tracing::info!(memory = %memory_text(&types), "installed memory");
     types
 }
@@ -132,7 +131,7 @@ pub enum Launch {
 pub fn launch(args: &[String]) -> Launch {
     match args {
         [flag, task, user, sid] if flag == SET_TASK_ARG && user == USER_ARG => parse_task_arg(task).map_or_else(
-            || Launch::Unusable(format!("{task} is not a task")),
+            |error| Launch::Unusable(error.to_string()),
             |plan| Launch::SetTask {
                 plan,
                 user_sid: sid.clone(),
@@ -373,6 +372,7 @@ fn own_startup_task(elevated: bool) -> Result<SchtasksStartup, String> {
 }
 
 /// The startup task when this exe or user cannot be named: every change answers why, so the settings window shows it.
+#[derive(Debug)]
 pub struct UnavailableStartup(pub String);
 
 impl StartupTask for UnavailableStartup {
@@ -401,7 +401,7 @@ fn listed_adapters() -> Vec<GpuAdapter> {
 /// The frame trace, or `None` when this account may not start one.
 fn start_frame_trace() -> Option<(TraceSession, TraceConsumer)> {
     start_session(TRACE_SESSION, PRESENT_PROVIDERS)
-        .inspect_err(|error| tracing::warn!(?error, "{FPS_NEEDS_ADMIN}"))
+        .inspect_err(|error| tracing::warn!(?error, reason = FPS_NEEDS_ADMIN, "start the frame trace"))
         .ok()
 }
 

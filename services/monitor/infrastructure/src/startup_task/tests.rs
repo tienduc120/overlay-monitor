@@ -1,9 +1,3 @@
-use std::fs;
-use std::path::Path;
-use std::process::Command;
-
-use monitor_application::{StartupTask, TaskPlan};
-
 use super::*;
 
 const SID: &str = "S-1-5-21-1-2-3-1001";
@@ -124,9 +118,12 @@ fn every_task_survives_the_trip_through_the_command_line() {
         Some(ADMIN_AT_SIGN_IN),
         Some(on_demand),
     ] {
-        assert_eq!(parse_task_arg(&task_arg(plan)), Some(plan), "{plan:?}");
+        assert_eq!(parse_task_arg(&task_arg(plan)), Ok(plan), "{plan:?}");
     }
-    assert_eq!(parse_task_arg("everything"), None);
+    assert_eq!(
+        parse_task_arg("everything").unwrap_err().to_string(),
+        "everything is not a task"
+    );
 }
 
 #[test]

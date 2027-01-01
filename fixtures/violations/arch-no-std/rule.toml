@@ -1,3 +1,0 @@
-enforcer = "gates"
-contains = "arch-no-std"
-doc = "a domain crate is no_std"

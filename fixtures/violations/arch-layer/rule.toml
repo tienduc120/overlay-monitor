@@ -1,3 +1,0 @@
-enforcer = "gates"
-contains = "arch-layer"
-doc = "the domain depends on no other layer"

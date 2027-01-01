@@ -1,3 +1,0 @@
-enforcer = "gates"
-contains = "source-unsafe-scope"
-doc = "unsafe code only in platform-win32"
