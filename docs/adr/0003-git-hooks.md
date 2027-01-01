@@ -1,6 +1,6 @@
 # 0003 - Git hooks
 
-- **Status**: accepted
+- **Status**: accepted; decisions 2 and 4 superseded by 0025
 - **Date**: 2026-11-12
 
 ## Context

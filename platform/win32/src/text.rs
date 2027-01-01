@@ -2,7 +2,7 @@
 //! outline is painted in its colour and the glyphs over it in the text colour, so the text reads on any background.
 //! Nothing but DirectWrite is loaded to draw it.
 
-use std::mem::ManuallyDrop;
+use std::mem;
 use std::ptr;
 
 use windows::Win32::Foundation::{DWRITE_E_NOFONT, E_INVALIDARG, E_POINTER};
@@ -134,6 +134,10 @@ impl TextPainter {
     }
 
     /// Adds one line's glyphs to `coverage`: grayscale, without hinting, at the line's place to a fraction of a pixel.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "DWRITE_GLYPH_RUN holds its face in a ManuallyDrop, and the face is dropped here after the call"
+    )]
     fn rasterize(&self, text: &PlacedText, line: &PlacedLine, coverage: &mut Coverage) -> Result<(), Win32Error> {
         let count = u32::try_from(line.glyphs.len())
             .ok()
@@ -142,7 +146,7 @@ impl TextPainter {
             return Ok(());
         }
         let run = DWRITE_GLYPH_RUN {
-            fontFace: ManuallyDrop::new(Some(text.face.clone())),
+            fontFace: mem::ManuallyDrop::new(Some(text.face.clone())),
             fontEmSize: text.em_px,
             glyphCount: count,
             glyphIndices: line.glyphs.as_ptr(),
@@ -173,7 +177,7 @@ impl TextPainter {
             )
         };
         // The run holds a reference of its own to the face, which `ManuallyDrop` would otherwise leak.
-        drop(ManuallyDrop::into_inner(run.fontFace));
+        drop(mem::ManuallyDrop::into_inner(run.fontFace));
         let analysis = analysis?;
         // In grayscale a 1x1 texture holds one coverage byte per pixel.
         // SAFETY: the analysis is alive.
@@ -321,7 +325,7 @@ fn user_locale() -> Vec<u16> {
     // SAFETY: the buffer is a live local of the length Windows documents for a locale name.
     let written = unsafe { GetUserDefaultLocaleName(&mut name) };
     match usize::try_from(written) {
-        Ok(length) if length > 1 => name.get(..length).map(<[u16]>::to_vec).unwrap_or_default(),
+        Ok(length) if length > 1 => name.get(..length).map_or_default(<[u16]>::to_vec),
         _ => FALLBACK_LOCALE.encode_utf16().chain(Some(0)).collect(),
     }
 }

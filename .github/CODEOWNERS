@@ -13,7 +13,5 @@
 /lefthook.yml @tienduc120
 /.github/ @tienduc120
 /.claude/settings.json @tienduc120
-/xtask/src/gates.rs @tienduc120
-/xtask/src/gates/ @tienduc120
 /fixtures/ @tienduc120
 /LICENSE @tienduc120

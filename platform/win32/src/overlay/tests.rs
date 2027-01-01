@@ -108,7 +108,7 @@ fn a_posted_right_click_reaches_the_sink_once_messages_are_pumped() {
 
 #[test]
 fn drawing_sizes_the_window_to_its_text_and_leaves_it_hidden() {
-    let mut window = OverlayWindow::create(EventSink::discard()).unwrap();
+    let window = OverlayWindow::create(EventSink::discard()).unwrap();
 
     window.draw(&lines(&["FPS:   30 FPS"]), &style()).unwrap();
     let one = size(window_rect(&window));
@@ -128,7 +128,7 @@ fn drawing_sizes_the_window_to_its_text_and_leaves_it_hidden() {
 
 #[test]
 fn a_font_that_is_not_installed_is_an_error_not_a_blank_overlay() {
-    let mut window = OverlayWindow::create(EventSink::discard()).unwrap();
+    let window = OverlayWindow::create(EventSink::discard()).unwrap();
     let style = TextStyle {
         font_family: String::from("No Such Font Family 4c1e"),
         ..style()
@@ -216,7 +216,7 @@ fn primary_work_area() -> RECT {
 
 #[test]
 fn keeping_on_top_restores_a_lost_topmost_position_without_moving_or_showing_it() {
-    let mut window = OverlayWindow::create(EventSink::discard()).unwrap();
+    let window = OverlayWindow::create(EventSink::discard()).unwrap();
     window.draw(&lines(&["FPS:   30 FPS"]), &style()).unwrap();
     let before = window_rect(&window);
     // SAFETY: the window is alive; the flags keep it where it is, as it is, and unactivated.
@@ -300,7 +300,7 @@ fn a_drag_across_the_left_edge_of_the_primary_monitor_is_written_back_flush() {
 
 #[test]
 fn a_snapped_window_that_grows_stays_flush_with_the_edge() {
-    let mut window = OverlayWindow::create(EventSink::discard()).unwrap();
+    let window = OverlayWindow::create(EventSink::discard()).unwrap();
     window.draw(&lines(&["FPS:   30 FPS"]), &style()).unwrap();
     let mut proposed = window_rect(&window);
     proposed.left -= 30;
@@ -368,7 +368,7 @@ fn a_saved_placement_moves_the_window_back_to_it() {
 
 #[test]
 fn a_window_restored_flush_right_stays_flush_when_it_narrows() {
-    let mut window = OverlayWindow::create(EventSink::discard()).unwrap();
+    let window = OverlayWindow::create(EventSink::discard()).unwrap();
     let wide = lines(&["FPS:   30 FPS", "CPU:   2.0 %, 45.8 °C"]);
     window.draw(&wide, &style()).unwrap();
     window.move_to(None);
@@ -478,7 +478,7 @@ fn writes_the_drawn_pixels_for_a_visual_check() {
         ("varied", varied),
     ];
     for (name, style) in styles {
-        let mut window = OverlayWindow::create(EventSink::discard()).unwrap();
+        let window = OverlayWindow::create(EventSink::discard()).unwrap();
         window.draw(&four, &style).unwrap();
         let mut canvas = window.shared.canvas.borrow_mut();
         let surface = canvas.surface.as_mut().unwrap();

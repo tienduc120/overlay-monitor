@@ -1,3 +1,0 @@
-enforcer = "gates"
-contains = "arch-cross-service"
-doc = "a service never depends on another service"

@@ -117,16 +117,24 @@ pub fn task_arg(plan: Option<TaskPlan>) -> String {
     }
 }
 
-/// The task `task_arg` wrote, or `None` for any other text.
-pub fn parse_task_arg(text: &str) -> Option<Option<TaskPlan>> {
-    let plan = |highest, at_sign_in| Some(Some(TaskPlan { at_sign_in, highest }));
+/// A command line that names no task `task_arg` writes.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0} is not a task")]
+pub struct UnknownTask(String);
+
+/// The task `task_arg` wrote.
+///
+/// # Errors
+/// `UnknownTask` for any other text.
+pub fn parse_task_arg(text: &str) -> Result<Option<TaskPlan>, UnknownTask> {
+    let plan = |highest, at_sign_in| Ok(Some(TaskPlan { at_sign_in, highest }));
     match text {
-        "none" => Some(None),
+        "none" => Ok(None),
         "admin,sign-in" => plan(true, true),
         "admin" => plan(true, false),
         "sign-in" => plan(false, true),
         "on-demand" => plan(false, false),
-        _ => None,
+        _ => Err(UnknownTask(text.to_owned())),
     }
 }
 

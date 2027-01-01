@@ -1,2 +1,0 @@
-//! Fixture.
-#![no_std]

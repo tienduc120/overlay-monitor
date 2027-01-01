@@ -4,6 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::fmt;
 use std::ptr;
 use std::rc::Rc;
 use std::sync::Once;
@@ -284,6 +285,14 @@ pub struct Dialog {
     queue: Rc<Queue>,
     /// The colour picker's 16 custom colours, which Windows leaves to the caller to keep between pickers.
     custom_colours: Cell<[COLORREF; 16]>,
+}
+
+impl fmt::Debug for Dialog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Dialog")
+            .field("window", &self.window)
+            .finish_non_exhaustive()
+    }
 }
 
 fn init_common_controls() {

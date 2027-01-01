@@ -3,13 +3,13 @@
 [workspace]
 resolver = "3"
 members = ["xtask", "platform/*", "services/*/*"]
-# Rule fixtures are staged as a workspace of their own by `cargo xtask rules`.
+# The fixtures of this repository's own rules are staged as a workspace of their own by `cargo xtask rules`.
 exclude = ["fixtures"]
 
 [workspace.package]
 version = "1.2.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.101"
 license = "MIT"
 publish = false
 
@@ -22,26 +22,21 @@ platform-win32 = { path = "platform/win32" }
 windows = "0.62.2"
 jiff = { version = "0.2.43", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
 toml = "1.2.1"
 thiserror = { version = "2.0.21", default-features = false }
 tracing = { version = "0.1.44", default-features = false, features = ["std", "attributes"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt", "json", "env-filter"] }
 
-# Tooling (xtask only)
+# Tooling (xtask only). `gates` is the checking tool, shared by version (ADR-0025): a newer tag may bring new rules.
+gates = { git = "https://github.com/tienduc120/rust-base", tag = "v0.1.0" }
 anyhow = "1.0.104"
-cargo_metadata = "0.23.1"
 clap = { version = "4.6.7", features = ["derive"] }
-proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
-syn = { version = "2.0.119", features = ["full", "visit", "extra-traits"] }
-toml_edit = "0.25.19"
-walkdir = "2.5.0"
 
 # Build scripts
 embed-resource = "3.0.12"
 
 [workspace.lints.rust]
-unsafe_code = "deny" # refused everywhere; only platform-win32 may expect it (ADR-0012, rule source-unsafe-scope)
+unsafe_code = "deny" # refused everywhere; only platform-win32 may expect it (ADR-0012, rule unsafe-scope)
 non_ascii_idents = "forbid"
 rust_2018_idioms = { level = "deny", priority = -1 }
 unreachable_pub = "deny"
@@ -49,6 +44,12 @@ unused_qualifications = "deny"
 unit_bindings = "deny"
 redundant_lifetimes = "deny"
 let_underscore_drop = "deny"
+# From the published guides the shared gates follow (ADR-0025).
+missing_debug_implementations = "deny" # Microsoft M-PUBLIC-DEBUG, Fuchsia, rust-lang C-DEBUG
+unsafe_op_in_unsafe_fn = "deny"        # Android, Linux kernel, Microsoft, Fuchsia: written down, not left to the edition
+trivial_numeric_casts = "deny"         # Microsoft M-STATIC-VERIFICATION
+unused_lifetimes = "deny"              # Microsoft M-STATIC-VERIFICATION
+redundant_imports = "deny"             # Microsoft M-STATIC-VERIFICATION
 
 [workspace.lints.clippy]
 # Everything clippy has to say, at deny: a warning an agent can ignore is not a rule.
@@ -103,6 +104,8 @@ renamed_function_params = "deny"
 assertions_on_result_states = "deny"
 excessive_nesting = "deny"
 wildcard_dependencies = "deny"
+# From the published guides the shared gates follow (ADR-0025).
+as_underscore = "deny"    # Linux kernel, Rust Foundation safety-critical: name the type a cast produces
 
 # Nursery lints, picked one by one.
 cognitive_complexity = "deny"
@@ -117,6 +120,8 @@ broken_intra_doc_links = "deny"
 # A smaller, faster exe: whole-program inlining across the workspace and the `windows` crate. The panic strategy stays
 # `unwind`, so a scoped thread's panic still reaches `join`.
 [profile.release]
+# An overflow stops the program instead of producing a wrong value (Android; ANSSI LANG-ARITH).
+overflow-checks = true
 lto = "fat"
 codegen-units = 1
 strip = "symbols"

@@ -12,6 +12,6 @@ mod style;
 pub use layout::{
     Field, LONGEST_INTERVAL, Layout, LineConfig, LineKind, MemoryKind, SHORTEST_INTERVAL, clamp_interval,
 };
-pub use reading::{Sample, Snapshot, Sticks};
+pub use reading::{Reading, Sample, Snapshot, Sticks};
 pub use shortcut::{Modifiers, Shortcut, ShortcutError, shortcut_text};
 pub use style::{Rgb, Style};

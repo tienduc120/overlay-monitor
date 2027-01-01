@@ -1,3 +1,0 @@
-enforcer = "gates"
-contains = "source-extern-std"
-doc = "a no_std crate does not bring std back"

@@ -179,8 +179,8 @@ impl Ddr5Temperature {
     ///
     /// # Errors
     /// `Unavailable` when the module file, `PawnIO`, elevation, or a supported chipset is missing; `Failed` otherwise.
-    pub fn open(modules_dir: &Path, vendor: &CpuVendor) -> Result<Self, ReadError> {
-        let (module, file) = load_first(modules_dir, smbus_modules(*vendor))?;
+    pub fn open(modules_dir: &Path, vendor: CpuVendor) -> Result<Self, ReadError> {
+        let (module, file) = load_first(modules_dir, smbus_modules(vendor))?;
         Ok(Self {
             reader: HubReader::new(module, SMBUS_LOCK),
             module: file,

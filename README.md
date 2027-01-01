@@ -86,7 +86,7 @@ cargo build -p monitor-api --release --features elevated  # target\release\overl
 cargo build -p monitor-api --release                      # the Store's: starts as the user
 cargo xtask msix                                          # target\msix\overlay-monitor-v<version>-x64.msix from the Store build
 cargo nextest run -p <crate>                              # tests (admin and hardware tests are #[ignore])
-cargo xtask verify                                        # every gate; --full adds supply chain, docs, and the rules proof
+cargo xtask verify                                        # every gate; --quick runs only format, source rules, and spelling
 ```
 
 Without `--features elevated` the exe starts as the current user, as the Store version does, and FPS and the CPU and memory temperatures show `—` until **Run as administrator** is on. `cargo xtask msix --register` installs the staged package on this PC in Developer Mode. The release workflow builds both downloads; the Store package is uploaded to Partner Center by hand ([ADR-0023](docs/adr/0023-microsoft-store.md)). Read [AGENTS.md](AGENTS.md) before changing code.

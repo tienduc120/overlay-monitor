@@ -14,8 +14,7 @@ fn fields_of(editor: &SettingsEditor, line: Line) -> Vec<Field> {
         .lines
         .iter()
         .find(|l| l.line == line)
-        .map(|l| l.fields.clone())
-        .unwrap_or_default()
+        .map_or_default(|l| l.fields.clone())
 }
 
 #[test]

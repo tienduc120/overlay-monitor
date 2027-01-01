@@ -129,20 +129,19 @@ pub struct InvalidShortcut {
 }
 
 impl ShortcutKeys {
-    const fn modifiers(self) -> Modifiers {
-        Modifiers {
-            ctrl: self.ctrl,
-            shift: self.shift,
-            alt: self.alt,
-        }
+    fn modifiers(self) -> Modifiers {
+        Modifiers::default()
+            .with_ctrl(self.ctrl)
+            .with_shift(self.shift)
+            .with_alt(self.alt)
     }
 
     const fn of(shortcut: Shortcut) -> Self {
         let m = shortcut.modifiers();
         Self {
-            ctrl: m.ctrl,
-            shift: m.shift,
-            alt: m.alt,
+            ctrl: m.ctrl(),
+            shift: m.shift(),
+            alt: m.alt(),
             key: shortcut.key(),
         }
     }
@@ -183,32 +182,32 @@ pub struct StyleSettings {
 }
 
 impl StyleSettings {
-    fn of(style: Style) -> Self {
+    fn of(style: &Style) -> Self {
         Self {
-            font_family: style.font_family,
-            size_pt: style.size_pt,
-            bold: style.bold,
-            italic: style.italic,
-            text_rgb: style.text.0,
-            outline_rgb: style.outline.0,
-            outline_px: style.outline_px,
-            background_rgb: style.background.0,
-            background_opacity_percent: style.background_opacity_percent,
+            font_family: String::from(style.font_family()),
+            size_pt: style.size_pt(),
+            bold: style.is_bold(),
+            italic: style.is_italic(),
+            text_rgb: style.text().value(),
+            outline_rgb: style.outline().value(),
+            outline_px: style.outline_px(),
+            background_rgb: style.background().value(),
+            background_opacity_percent: style.background_opacity_percent(),
         }
     }
 
     fn to_domain(&self) -> Style {
-        Style {
-            font_family: self.font_family.clone(),
-            size_pt: self.size_pt,
-            bold: self.bold,
-            italic: self.italic,
-            text: Rgb(self.text_rgb),
-            outline: Rgb(self.outline_rgb),
-            outline_px: self.outline_px,
-            background: Rgb(self.background_rgb),
-            background_opacity_percent: self.background_opacity_percent,
-        }
+        Style::default()
+            .with_font(self.font_family.clone(), self.size_pt)
+            .with_bold(self.bold)
+            .with_italic(self.italic)
+            .with_colours(
+                Rgb::new(self.text_rgb),
+                Rgb::new(self.outline_rgb),
+                Rgb::new(self.background_rgb),
+            )
+            .with_outline_px(self.outline_px)
+            .with_background_opacity_percent(self.background_opacity_percent)
     }
 }
 
@@ -242,6 +241,10 @@ impl Default for SystemSettings {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "`settings_window` and `settings_theme` are about the settings window, and the settings file calls them so"
+)]
 pub struct Settings {
     pub style: StyleSettings,
     pub lines: Vec<LineSettings>,
@@ -283,9 +286,9 @@ impl Settings {
     pub fn defaults(memory: MemoryKind) -> Self {
         let layout = Layout::for_memory(memory);
         Self {
-            style: StyleSettings::of(Style::default()),
-            lines: layout.lines.iter().map(line_settings).collect(),
-            update_interval: layout.interval.unsigned_abs(),
+            style: StyleSettings::of(&Style::default()),
+            lines: layout.lines().iter().map(line_settings).collect(),
+            update_interval: layout.interval().unsigned_abs(),
             gpu: None,
             show_hide: ShortcutKeys::of(Shortcut::SHOW_HIDE),
             lock_unlock: ShortcutKeys::of(Shortcut::LOCK_UNLOCK),
@@ -309,7 +312,7 @@ impl Settings {
             lock_unlock = ShortcutKeys::of(Shortcut::LOCK_UNLOCK);
         }
         Self {
-            style: StyleSettings::of(self.style.to_domain().clamped()),
+            style: StyleSettings::of(&self.style.to_domain().clamped()),
             lines: lines.into(),
             update_interval: clamp_interval(signed(self.update_interval)).unsigned_abs(),
             gpu: self.gpu.filter(|g| !g.trim().is_empty()),
@@ -355,10 +358,10 @@ impl Default for Settings {
 
 fn line_settings(config: &LineConfig) -> LineSettings {
     LineSettings {
-        line: Line::of(config.kind),
-        label: config.label.clone(),
-        enabled: config.enabled,
-        fields: config.fields.iter().copied().map(Field::from_domain).collect(),
+        line: Line::of(config.kind()),
+        label: String::from(config.label()),
+        enabled: config.is_enabled(),
+        fields: config.fields().iter().copied().map(Field::from_domain).collect(),
     }
 }
 
@@ -417,19 +420,11 @@ pub fn overlay_style(settings: &Settings) -> OverlayStyle {
 
 /// The domain's layout for these settings, for the sampler.
 pub(crate) fn layout_of(settings: &Settings) -> Layout {
-    Layout {
-        lines: settings
-            .lines
-            .iter()
-            .map(|l| LineConfig {
-                kind: l.line.kind(),
-                label: l.label.clone(),
-                enabled: l.enabled,
-                fields: l.fields.iter().copied().map(Field::to_domain).collect(),
-            })
-            .collect(),
-        interval: signed(settings.update_interval),
-    }
+    let lines = settings.lines.iter().map(|l| {
+        let fields = l.fields.iter().copied().map(Field::to_domain).collect();
+        LineConfig::new(l.line.kind(), l.label.clone(), l.enabled, fields)
+    });
+    Layout::new(lines.collect(), signed(settings.update_interval))
 }
 
 /// The frame with every enabled line's values as `—`, for an overlay whose sampler has gone quiet.

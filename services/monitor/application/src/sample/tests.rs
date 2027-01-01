@@ -131,7 +131,7 @@ fn a_non_finite_reading_is_treated_as_a_failed_read() {
 #[test]
 fn the_interval_is_the_layouts() {
     let s = sampler(sensors(FakeSensor::fixed(1.0)), StepClock::at(0));
-    assert_eq!(s.interval(), Layout::default().interval.unsigned_abs());
+    assert_eq!(s.interval(), Layout::default().interval().unsigned_abs());
 }
 
 #[test]
@@ -196,6 +196,24 @@ fn choosing_another_gpu_opens_it_and_drops_the_old_gpu_values() {
     });
     assert_eq!(gpus.opened(), vec![Some(String::from("B"))]);
     assert_eq!(s.sample().lines[2], "GPU:  11.0 %, 66.0 °C");
+}
+
+#[test]
+fn choosing_another_gpu_drops_the_old_gpu_extras_before_the_new_one_answers() {
+    let mut sensors = sensors(FakeSensor::fixed(1.0));
+    sensors.gpu_temp = Box::new(FakeSensor::fixed(56.0).with_extras(gpu_extras()));
+    let mut s = sampler(sensors, StepClock::at(0));
+    s.sample();
+
+    s.apply(&Settings {
+        gpu: Some(String::from("B")),
+        ..Settings::default()
+    });
+
+    let report = outcomes(&s);
+    for extra in ["GPU fan (rpm)", "GPU VRAM clock (MHz)"] {
+        assert!(report.contains(&(extra, String::from("not reported"))), "{report:?}");
+    }
 }
 
 #[test]

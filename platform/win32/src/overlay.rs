@@ -6,6 +6,7 @@
 //! layered and what would reopen the choice.
 
 use std::cell::RefCell;
+use std::fmt;
 use std::ptr;
 use std::rc::Rc;
 
@@ -50,6 +51,14 @@ pub struct OverlayWindow {
     window: HWND,
     /// Read by the window procedure through the window's user data, so it lives until the window is destroyed.
     shared: Rc<Shared>,
+}
+
+impl fmt::Debug for OverlayWindow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OverlayWindow")
+            .field("window", &self.window)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What the window procedure reaches: it may only ever take shared references, so the canvas sits in a `RefCell`.
@@ -129,7 +138,7 @@ impl OverlayWindow {
     ///
     /// # Errors
     /// `DWRITE_E_NOFONT` when the font family is not installed; otherwise a drawing or presenting failure.
-    pub fn draw(&mut self, lines: &[String], style: &TextStyle) -> Result<(), Win32Error> {
+    pub fn draw(&self, lines: &[String], style: &TextStyle) -> Result<(), Win32Error> {
         let dpi = window_dpi(self.window);
         let Ok(mut canvas) = self.shared.canvas.try_borrow_mut() else {
             // Only a redraw for a DPI change holds it, and that never calls back here.

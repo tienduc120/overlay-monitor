@@ -33,10 +33,10 @@ const NAME_FIELD: usize = 32;
 #[derive(Debug, thiserror::Error)]
 pub enum PawnError {
     /// The device does not exist: `PawnIO` is not installed.
-    #[error("PawnIO is not installed")]
+    #[error("the PawnIO driver is not installed")]
     NotInstalled,
     /// The caller is not elevated.
-    #[error("PawnIO needs an elevated process")]
+    #[error("the PawnIO driver needs an elevated process")]
     AccessDenied,
     /// The module refused this CPU or chipset.
     #[error("the module does not support this machine")]
@@ -47,7 +47,7 @@ pub enum PawnError {
     /// The driver has no version call, which only releases older than 2.1.0 lack.
     #[error("the driver does not report its version")]
     NoVersion,
-    #[error("PawnIO call failed")]
+    #[error("the call to the PawnIO driver failed")]
     Io(#[source] Win32Error),
 }
 

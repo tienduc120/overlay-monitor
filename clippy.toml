@@ -7,6 +7,12 @@ too-many-lines-threshold = 80
 cognitive-complexity-threshold = 15
 excessive-nesting-threshold = 4
 too-many-arguments-threshold = 6
+
+# From the published guides the shared gates follow (ADR-0025). Every crate is publish = false, so there is no outside
+# API to keep stable: check public items as strictly as private ones (rust-lang API Guidelines, Microsoft).
+avoid-breaking-exported-api = false
+upper-case-acronyms-aggressive = true # rust-lang C-CASE: `Uuid`, not `UUID`
+warn-on-all-wildcard-imports = true   # Microsoft M-NO-GLOB-REEXPORTS, M-NO-PRELUDE
 max-fn-params-bools = 1
 
 # Tests may panic: a failed unwrap there is a failed test with a stack trace, which is what a test should do.
@@ -38,6 +44,19 @@ disallowed-methods = [
   { path = "tracing_subscriber::util::SubscriberInitExt::try_init", reason = "only a composition root installs the global subscriber" },
   { path = "tracing_subscriber::fmt::SubscriberBuilder::init", reason = "only a composition root installs the global subscriber" },
   { path = "tracing_subscriber::fmt::SubscriberBuilder::try_init", reason = "only a composition root installs the global subscriber" },
+
+  # A caught panic hides a bug (Google; Microsoft M-PANIC-CONTINUATION).
+  { path = "std::panic::catch_unwind", reason = "a panic is a bug: let it reach `join` or end the program rather than catch and carry on" },
+
+  # A deliberate leak is never freed (ANSSI MEM-LEAK).
+  { path = "std::boxed::Box::leak", reason = "a leaked value is never freed; own it, or keep it in a LazyLock" },
+  { path = "std::vec::Vec::leak", reason = "a leaked value is never freed; own it, or keep it in a LazyLock" },
+  { path = "std::string::String::leak", reason = "a leaked value is never freed; own it, or keep it in a LazyLock" },
+]
+
+disallowed-types = [
+  # Skipping a destructor leaks what it owns (ANSSI MEM-MANUALLYDROP).
+  { path = "std::mem::ManuallyDrop", reason = "a destructor that never runs leaks its resources" },
 ]
 
 disallowed-macros = [

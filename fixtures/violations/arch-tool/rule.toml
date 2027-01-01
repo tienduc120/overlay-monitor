@@ -1,3 +1,0 @@
-enforcer = "gates"
-contains = "arch-tool"
-doc = "nothing depends on the tool"

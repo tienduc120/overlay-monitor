@@ -77,7 +77,7 @@ fn both_menus_open_at_the_pointer() {
 #[test]
 fn the_menu_offers_settings() {
     let items = menu_items(
-        &UiState {
+        UiState {
             visible: true,
             locked: false,
         },
@@ -446,7 +446,7 @@ fn an_unknown_hotkey_does_nothing() {
 #[test]
 fn the_menu_shows_every_check() {
     let items = menu_items(
-        &UiState {
+        UiState {
             visible: true,
             locked: true,
         },
@@ -1149,7 +1149,7 @@ fn copying_the_diagnostics_asks_the_sampler_and_does_not_hang_on_silence() {
 #[test]
 fn a_build_that_always_asks_shows_administrator_ticked_and_greyed() {
     let items = menu_items(
-        &UiState {
+        UiState {
             visible: true,
             locked: false,
         },

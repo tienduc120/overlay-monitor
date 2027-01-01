@@ -1,3 +1,0 @@
-enforcer = "clippy"
-contains = "clippy::indexing_slicing"
-doc = "no indexing that can panic"

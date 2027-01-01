@@ -85,14 +85,44 @@ impl LineKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineConfig {
-    pub kind: LineKind,
-    pub label: String,
-    pub enabled: bool,
+    kind: LineKind,
+    label: String,
+    enabled: bool,
     /// The ticked values, drawn in `LineKind::fields` order; one the line cannot show is ignored.
-    pub fields: Vec<Field>,
+    fields: Vec<Field>,
 }
 
 impl LineConfig {
+    #[must_use]
+    pub const fn new(kind: LineKind, label: String, enabled: bool, fields: Vec<Field>) -> Self {
+        Self {
+            kind,
+            label,
+            enabled,
+            fields,
+        }
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> LineKind {
+        self.kind
+    }
+
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    #[must_use]
+    pub const fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    #[must_use]
+    pub fn fields(&self) -> &[Field] {
+        &self.fields
+    }
+
     /// The values to draw: ticked and shown by this kind of line, in display order.
     fn shown(&self) -> impl Iterator<Item = Field> + '_ {
         self.kind.fields().iter().copied().filter(|f| self.fields.contains(f))
@@ -105,8 +135,8 @@ impl LineConfig {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
-    pub lines: Vec<LineConfig>,
-    pub interval: SignedDuration,
+    lines: Vec<LineConfig>,
+    interval: SignedDuration,
 }
 
 impl Default for Layout {
@@ -116,6 +146,27 @@ impl Default for Layout {
 }
 
 impl Layout {
+    #[must_use]
+    pub const fn new(lines: Vec<LineConfig>, interval: SignedDuration) -> Self {
+        Self { lines, interval }
+    }
+
+    #[must_use]
+    pub fn lines(&self) -> &[LineConfig] {
+        &self.lines
+    }
+
+    #[must_use]
+    pub const fn interval(&self) -> SignedDuration {
+        self.interval
+    }
+
+    /// The same lines, drawn from readings taken every `interval`.
+    #[must_use]
+    pub fn with_interval(self, interval: SignedDuration) -> Self {
+        Self { interval, ..self }
+    }
+
     #[must_use]
     pub fn for_memory(memory: MemoryKind) -> Self {
         let line = |kind: LineKind| LineConfig {
